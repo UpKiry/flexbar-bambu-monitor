@@ -342,40 +342,47 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
       const showEta = mod.showEta !== false;
       const eta = asReading(ui.eta);
       const hasEta = eta.text !== "—";
-      const compact = mod.size === "compact";
+      const duration = () => reading(ui.remaining, inner, 39, 26, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
       if (showRemaining && showEta) {
-        const labelText = trimmed(mod.label) || "预计剩余";
-        if (hasEta) {
-          const etaWidth = readingNatural(eta, 12);
-          const prefix = "预计 ";
-          const suffix = " 完成";
-          const fullWidth = measure(prefix, 12, 400) + etaWidth + measure(suffix, 12, 400);
-          if (!compact && fullWidth <= content) {
-            const labelMax = Math.max(0, content - fullWidth - 8);
-            const used = labelText ? text(labelText, inner, 15, 12, COLORS.secondary, labelMax, 400) : 0;
-            let cursor = inner + used + (used > 0 ? 6 : 0);
-            if (right - cursor < fullWidth) cursor = right - fullWidth;
-            cursor += text(prefix, cursor, 15, 12, COLORS.secondary, measure(prefix, 12, 400), 400);
-            cursor += reading(eta, cursor, 15, 12, etaWidth, COLORS.accent);
-            text(suffix, cursor, 15, 12, COLORS.secondary, measure(suffix, 12, 400), 400);
-          } else {
-            const etaOnlyWidth = Math.min(etaWidth, content);
-            const labelMax = Math.max(0, content - etaOnlyWidth - 6);
-            if (!compact && labelMax >= 24) text(labelText, inner, 15, 12, COLORS.secondary, labelMax, 400);
-            reading(eta, right - etaOnlyWidth, 15, 12, etaOnlyWidth, COLORS.accent);
-          }
-        } else if (!compact) {
-          text(labelText, inner, 15, 12, COLORS.secondary, content, 400);
-        } else {
-          // 紧凑档没有可用 ETA 时仍保留时长标签。
-          text(trimmed(mod.label) || "预计剩余", inner, 15, 12, COLORS.secondary, content, 400);
+        if (!hasEta) {
+          // 没有可推算的完成时刻（暂停/空闲/结束/失败）时，剩余时长仍是主读数。
+          label(trimmed(mod.label) || "预计剩余", inner, 15, content);
+          duration();
+          return;
         }
-        reading(ui.remaining, inner, 39, 26, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
+        // 对调位置：预计完成作为大号 Mauve 主读数居左下；剩余时长降为标题行右侧的小号辅助读数。
+        const mainTitle = "预计完成";
+        const titleSize = 12;
+        const titleUsed = label(mainTitle, inner, 15, content, titleSize);
+        const groupMax = Math.max(0, content - titleUsed - 8);
+        const labelText = trimmed(mod.label) || "预计剩余";
+        const groupSize = 13;
+        const labelSize = 12;
+        const gap = 5;
+        const remaining = asReading(ui.remaining);
+        const readable = remaining.text !== "—";
+        const prefix = readable ? trimmed(mod.prefix) : "";
+        const suffix = readable ? trimmed(mod.suffix) : "";
+        const decorated = readable ? `${prefix}${remaining.text}${suffix}` : remaining.text;
+        const stale = remaining.stale && readable;
+        const natural = measure(decorated, groupSize, 500) + (stale ? 17 : 0);
+        const valueAlloc = Math.min(natural, groupMax);
+        const valueStart = right - valueAlloc;
+        reading(remaining, valueStart, 15, groupSize, valueAlloc, COLORS.foreground, { prefix, suffix });
+        const labelBudget = Math.max(0, valueStart - gap - (inner + titleUsed + 8));
+        if (labelBudget >= 10) {
+          const labelNatural = measure(labelText, labelSize, 400);
+          const labelAlloc = Math.min(labelNatural, labelBudget);
+          text(labelText, valueStart - gap - labelAlloc, 15, labelSize, COLORS.secondary, labelAlloc, 400);
+        }
+        let etaSize = 26;
+        while (etaSize > 16 && readingNatural(eta, etaSize) > content) etaSize -= 2;
+        reading(ui.eta, inner, 39, etaSize, content, COLORS.accent);
         return;
       }
       if (showRemaining) {
         label(trimmed(mod.label) || "预计剩余", inner, 15, content);
-        reading(ui.remaining, inner, 39, 26, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
+        duration();
         return;
       }
       // 只保留完成时刻时让它成为主读数，不用时长的别名与前后缀。

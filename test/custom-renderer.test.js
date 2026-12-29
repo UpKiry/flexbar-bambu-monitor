@@ -75,7 +75,7 @@ test("默认模块轨道绘制系统栏、全部内置指标并按实际顺序�
   assert.ok(texts.includes("设备在线"));
   assert.ok(texts.includes("当前任务"));
   assert.ok(texts.some((text) => text.startsWith("关节支架") && text.endsWith("…")), "长任务名按实际字宽截断为省略号");
-  for (const expected of ["打印中", "层", "42", "%", "预计剩余", "预计 ", " 完成", "1h 1m", "喷嘴", "215", "220°", "热床", "60", "60°", "腔温", "38", "45°", "部件", "80%", "热端", "55%", "辅助", "45%", "排风", "30%", "AMS 2 Pro · 0", "PLA", "PETG", "78%", "最近设备上报"]) {
+  for (const expected of ["打印中", "层", "42", "%", "预计完成", "预计剩余", "1h 1m", "喷嘴", "215", "220°", "热床", "60", "60°", "腔温", "38", "45°", "部件", "80%", "热端", "55%", "辅助", "45%", "排风", "30%", "AMS 2 Pro · 0", "PLA", "PETG", "78%", "最近设备上报"]) {
     assert.ok(texts.some((text) => text === expected || text.includes(expected)), `缺少文本 ${expected}`);
   }
   // 进度线按百分比绘制：底部有整段轨道与按 42% 比例的填充。
@@ -115,8 +115,10 @@ test("模块隐藏后后续模块前移并重新分配宽度，排序改变绘�
   const canvasReordered = render(buildSampleModel("printing", now), reordered);
   const first = allocateRail(reordered)[0];
   assert.equal(first.id, "remaining");
-  const firstLabel = canvasReordered.texts().find((c) => c[1] === "预计剩余");
-  assert.equal(firstLabel[2], first.x + 12);
+  const firstTitle = canvasReordered.texts().find((c) => c[1] === "预计完成");
+  assert.equal(firstTitle[2], first.x + 12, "排序后首个模块的主标题位于模块内左起点");
+  const firstSecondary = canvasReordered.texts().find((c) => c[1] === "预计剩余");
+  assert.ok(firstSecondary[2] > firstTitle[2], "辅助剩余时长与标签仍在同一模块右侧，不越出模块");
   assert.equal(first.x, 180);
 });
 
@@ -423,9 +425,9 @@ test("预计完成只在打印中推算：暂停、空闲、失败不显示，�
   assert.equal(sameDay.ui.eta.text, "11:06");
   assert.equal(sameDay.ui.eta.stale, false);
   const texts = render(sameDay, display).textValues();
-  assert.ok(texts.includes("预计 "));
+  assert.ok(texts.includes("预计完成"));
+  assert.ok(texts.includes("预计剩余"));
   assert.ok(texts.includes("11:06"));
-  assert.ok(texts.includes(" 完成"));
   assert.ok(texts.includes("1h 1m"));
 
   const late = local(2026, 12, 29, 23, 30);
@@ -485,6 +487,27 @@ test("剩余与完成可独立显隐；仅预计完成时放大时间点，紧�
   const compactEta = render(model, ops.setModuleSize(etaOnly, "remaining", "compact")).texts().find((c) => c[1] === model.ui.eta.text);
   assert.ok(compactEta, "紧凑档时间点完整保留");
   assert.ok(Number((compactEta[4].match(/ (\d+)px/) || [])[1]) >= 16);
+
+  const bothCanvas = render(model, createDefaultDisplay());
+  const fontSize = (call) => Number((call[4].match(/ (\d+)px/) || [])[1]);
+  const etaMain = bothCanvas.texts().find((c) => c[1] === model.ui.eta.text);
+  const durationSmall = bothCanvas.texts().find((c) => c[1] === "1h 1m");
+  const titleMain = bothCanvas.texts().find((c) => c[1] === "预计完成");
+  const durationLabel = bothCanvas.texts().find((c) => c[1] === "预计剩余");
+  assert.ok(etaMain && durationSmall && titleMain && durationLabel);
+  assert.equal(etaMain[3], 39, "预计完成时间移到下方主读数行");
+  assert.equal(etaMain[5], COLORS.accent, "主完成时刻保留 Mauve 强调");
+  assert.equal(fontSize(etaMain), 26);
+  assert.equal(durationSmall[3], 15, "剩余时长移到顶部辅助行");
+  assert.ok(fontSize(durationSmall) < fontSize(etaMain), "剩余时长降为小号辅助读数");
+  assert.equal(durationSmall[5], COLORS.foreground);
+  assert.ok(durationLabel[3] === titleMain[3], "「预计完成」与「预计剩余」标题位于同一行");
+  assert.ok(titleMain[2] < durationLabel[2] && durationLabel[2] < durationSmall[2], "主标题在左，剩余标签与时长依次在右");
+  assert.equal(titleMain[2], etaMain[2], "主标题和预计完成时间左对齐");
+  assert.equal(titleMain[5], COLORS.secondary);
+  assert.equal(durationLabel[5], COLORS.secondary);
+  const bothAllocated = allocateRail(createDefaultDisplay()).find((item) => item.id === "remaining");
+  assert.ok(durationSmall[2] + fontSize(durationSmall) * 3 < bothAllocated.x + bothAllocated.width, "辅助剩余时长不越出模块右边界");
 
   const durationOnly = cloneDisplay(etaOnly);
   const duration = durationOnly.modules.find((m) => m.id === "remaining");
