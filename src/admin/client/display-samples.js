@@ -42,10 +42,10 @@ function slot(id, exists, color, material, remaining) {
 
 function ams2ProSlots() {
   return [
-    slot(0, true, "FF7A45FF", "PLA 橘", 78),
-    slot(1, true, "2D7DFFFF", "PETG 蓝", 63),
-    slot(2, true, "F5F5F5FF", "PLA 白", 41),
-    slot(3, false, "FF0000FF", "PLA 红", 12),
+    slot(0, true, "FF7A45FF", "PLA", 78),
+    slot(1, true, "2D7DFFFF", "PETG", 63),
+    slot(2, true, "F5F5F5FF", "PLA", 41),
+    slot(3, false, "FF0000FF", "PLA", 12),
   ];
 }
 
@@ -126,11 +126,11 @@ function mixedAmsState(at = Date.now()) {
   state.ams.units = [
     { id: "0", model: "AMS", slots: ams2ProSlots() },
     { id: "1", model: "AMS Lite", slots: [
-      slot(0, true, "222222FF", "PLA 黑", 95), slot(1, true, "FFFFFFFF", "PLA 白", 88),
-      slot(2, true, "FFD633FF", "PETG 黄", 70), slot(3, false, "00AA00FF", "旧料不应显示", 8),
+      slot(0, true, "222222FF", "PLA", 95), slot(1, true, "FFFFFFFF", "PLA", 88),
+      slot(2, true, "FFD633FF", "PETG", 70), slot(3, false, "00AA00FF", "旧料不应显示", 8),
     ] },
     { id: "2", model: "AMS 2 Pro", slots: ams2ProSlots() },
-    { id: "3", model: "AMS HT", slots: [slot(0, true, "66CCFFFF", "PA 青", 56)] },
+    { id: "3", model: "AMS HT", slots: [slot(0, true, "66CCFFFF", "PA", 56)] },
   ];
   return markFreshness(state, at);
 }
@@ -138,7 +138,7 @@ function mixedAmsState(at = Date.now()) {
 function nineSlotState(at = Date.now()) {
   const state = printingState(at);
   const colors = ["FF7A45FF", "2D7DFFFF", "F5F5F5FF", "222222FF", "66CCFFFF", "FFD633FF", "FF66AAFF", "AAFF66FF", "AA88FFFF"];
-  const materials = ["PLA 橘", "PETG 蓝", "PLA 白", "PLA 黑", "PA 青", "PETG 黄", "PLA 粉", "PLA 绿", "PETG 紫"];
+  const materials = ["PLA", "PETG", "PLA", "PLA", "PA", "PETG", "PLA", "PLA", "PETG"];
   const slots = Array.from({ length: 9 }, (_, index) => slot(index, index !== 4, colors[index], materials[index], index === 4 ? 0 : 30 + index * 7));
   state.ams.units = [{ id: "0", model: "AMS 3H", slots }];
   return markFreshness(state, at);
@@ -146,7 +146,7 @@ function nineSlotState(at = Date.now()) {
 
 function multiSameAmsState(at = Date.now()) {
   const state = printingState(at);
-  const second = ams2ProSlots().map((item, index) => ({ ...item, id: String(index), color: ["66CCFFFF", "FFD633FF", "AAFF66FF", "222222FF"][index], material: ["PETG 青", "PETG 黄", "PLA 绿", "PLA 黑"][index] }));
+  const second = ams2ProSlots().map((item, index) => ({ ...item, id: String(index), color: ["66CCFFFF", "FFD633FF", "AAFF66FF", "222222FF"][index], material: ["PETG", "PETG", "PLA", "PLA"][index] }));
   state.ams.units = [
     { id: "0", model: "AMS 2 Pro", slots: ams2ProSlots() },
     { id: "1", model: "AMS 2 Pro", slots: second },
@@ -156,7 +156,7 @@ function multiSameAmsState(at = Date.now()) {
 
 function unknownAmsState(at = Date.now()) {
   const state = printingState(at);
-  state.ams.units = [{ id: "0", slots: [slot(0, true, "FF7A45FF", "PLA 橘", 78), slot(1, false, "00AA00FF", "旧料", 9)] }];
+  state.ams.units = [{ id: "0", slots: [slot(0, true, "FF7A45FF", "PLA", 78), slot(1, false, "00AA00FF", "旧料", 9)] }];
   return markFreshness(state, at);
 }
 

@@ -66,10 +66,16 @@ test("默认模块轨道绘制系统栏、全部内置指标并按实际顺序�
   const texts = canvas.textValues();
   assert.equal(texts[0], "测试设备 X1");
   assert.equal(canvas.texts()[0][2], 22);
+  const progress42 = canvas.texts().find((c) => c[1] === "42");
+  const layer36 = canvas.texts().find((c) => c[1] === "36");
+  assert.ok(progress42[2] < layer36[2], "进度百分比在层数左侧");
+  assert.ok(canvas.texts().find((c) => c[1] === "%")[2] < canvas.texts().find((c) => c[1] === "层")[2]);
+  const allocatedPrint = allocateRail(display).find((item) => item.id === "print");
+  assert.equal(progress42[2], allocatedPrint.x + 12, "进度复用原层数位置作为左半区起点");
   assert.ok(texts.includes("设备在线"));
   assert.ok(texts.includes("当前任务"));
   assert.ok(texts.some((text) => text.startsWith("关节支架") && text.endsWith("…")), "长任务名按实际字宽截断为省略号");
-  for (const expected of ["打印中", "层", "42", "%", "预计剩余", "预计 ", " 完成", "1h 1m", "喷嘴 / 目标", "215", "220", "热床 / 目标", "60", "腔温", "38", "部件", "80%", "热端", "55%", "辅助", "45%", "排风", "30%", "AMS 2 Pro · 0", "PLA 橘", "78%", "最近设备上报"]) {
+  for (const expected of ["打印中", "层", "42", "%", "预计剩余", "预计 ", " 完成", "1h 1m", "喷嘴 / 目标", "215", "220", "热床 / 目标", "60", "腔温", "38", "部件", "80%", "热端", "55%", "辅助", "45%", "排风", "30%", "AMS 2 Pro · 0", "PLA", "PETG", "78%", "最近设备上报"]) {
     assert.ok(texts.some((text) => text === expected || text.includes(expected)), `缺少文本 ${expected}`);
   }
   // 进度线按百分比绘制：底部有整段轨道与按 42% 比例的填充。
@@ -217,45 +223,58 @@ test("AMS 逐单元按实际型号显示；Lite 不显示余量，未知类型�
   assert.ok(missing.textValues().includes("暂无数据"));
 });
 
-test("AMS 槽位数随档位显示：紧凑 2、标准 4、宽最多 9，并显示 +N 槽", () => {
+test("AMS 槽位数随档位显示：紧凑 2、标准 4、宽最多 9，并显示 +N 槽；不绘制槽位编号或存在文字", () => {
   const base = onlyAms(cloneDisplay(createDefaultDisplay()));
   const model = buildSampleModel("ams-nine", now);
+  const hasSlotChrome = (canvas) => canvas.textValues().some((text) => /^\d+$/.test(text) || /^\d+:\d+$/.test(text) || text === "有");
+  const bottomRails = (canvas) => canvas.rects().filter((c) => c[2] === 52 && c[3] === 112 && c[4] === 4 && c[5] === COLORS.divider);
   const compact = render(model, ops.setModuleSize(base, "ams:0", "compact"));
-  assert.ok(compact.textValues().includes("0:1"));
-  assert.equal(compact.textValues().includes("0:2"), false);
   assert.ok(compact.textValues().includes("+7 槽"));
+  assert.equal(bottomRails(compact).length, 2, "紧凑档只绘制前两个有料槽的颜色标签");
+  assert.equal(hasSlotChrome(compact), false, "紧凑档不显示单独的槽位序号行或「有」");
 
   const standard = render(model, cloneDisplay(base));
-  assert.ok(standard.textValues().includes("0:3"));
-  assert.equal(standard.textValues().includes("0:4"), false);
   assert.ok(standard.textValues().includes("+5 槽"));
+  assert.equal(bottomRails(standard).length, 4, "标准档绘制四个有料槽的颜色标签");
+  assert.equal(hasSlotChrome(standard), false, "标准档不显示槽位序号或「有」");
 
   const wide = render(model, ops.setModuleSize(base, "ams:0", "wide"));
-  assert.ok(wide.textValues().includes("0:8"));
   assert.equal(wide.textValues().some((text) => /^\+\d+ 槽$/.test(text)), false);
+  assert.equal(bottomRails(wide).length, 8, "九槽中空槽不绘制颜色标签");
   assert.ok(wide.textValues().includes("空槽"), "九槽样例中显式空槽只显示空槽");
+  assert.equal(hasSlotChrome(wide), false, "宽档同样不显示任何槽位序号或「有」");
 });
 
 test("新鲜空槽不泄露旧色旧料；旧空槽证据显示旧标记且仍不显示旧料", () => {
   const display = onlyAms(cloneDisplay(createDefaultDisplay()));
   const model = buildSampleModel("printing", now);
+  // 即使上游仍携带旧颜色名，空槽也只保留中性的空槽状态。
+  model.ui.amsUnits[0].slots[3].material = { text: "PLA 红", stale: false };
   const fresh = render(model, display);
   assert.ok(fresh.textValues().includes("空槽"));
   assert.equal(fresh.textValues().includes("PLA 红"), false);
   assert.equal(fresh.textValues().includes("12%"), false);
-  // 空槽色条只使用分隔线颜色，不采用上报的旧颜色 #FF0000。
-  const emptyCellColorBars = fresh.rects().filter((c) => c[3] === 5 && c[4] === 22 && c[5] === COLORS.divider);
-  assert.ok(emptyCellColorBars.length > 0);
+  // 颜色标签水平位于槽位底部：仅三个有料槽各有一条中性底轨与内部耗材色，不采用空槽的旧颜色 #FF0000。
+  const bottomRails = fresh.rects().filter((c) => c[2] === 52 && c[3] === 112 && c[4] === 4 && c[5] === COLORS.divider);
+  assert.equal(bottomRails.length, 3);
+  const colorTags = fresh.rects().filter((c) => c[2] === 53 && c[3] === 110 && c[4] === 2 && ["#FF7A45", "#2D7DFF", "#F5F5F5"].includes(c[5]));
+  assert.equal(colorTags.length, 3);
+  const emptyLabel = fresh.texts().find((c) => c[1] === "空槽");
+  assert.ok(emptyLabel);
+  assert.equal(bottomRails.some((c) => c[1] <= emptyLabel[2] && emptyLabel[2] < c[1] + c[3]), false, "空槽底部不绘制颜色标签或底轨");
   assert.equal(fresh.rects().some((c) => c[5] === "#FF0000"), false);
+  assert.equal(fresh.rects().some((c) => c[3] === 5 && c[4] === 22), false, "颜色标签不再位于左侧");
 
   const staleModel = buildSampleModel("printing", now);
   staleModel.ui.amsUnits[0].slots[3].exists = { text: "空", stale: true };
+  staleModel.ui.amsUnits[0].slots[3].material = { text: "PLA 红", stale: false };
   const stale = render(staleModel, display);
   const empty = stale.texts().find((c) => c[1] === "空槽");
   assert.ok(empty);
   assert.equal(empty[5], COLORS.stale);
   assert.ok(stale.texts().some((c) => c[1] === "旧" && c[2] > empty[2]));
   assert.equal(stale.textValues().includes("PLA 红"), false);
+  assert.equal(stale.rects().some((c) => c[5] === "#FF0000"), false, "旧空槽证据也不展示旧颜色标签");
 });
 
 test("同型号多台 AMS 按单元 ID 独立展示不同数据", () => {
@@ -267,8 +286,11 @@ test("同型号多台 AMS 按单元 ID 独立展示不同数据", () => {
   const texts = canvas.textValues();
   assert.ok(texts.includes("AMS 2 Pro · 0"));
   assert.ok(texts.includes("AMS 2 Pro · 1"));
-  assert.ok(texts.includes("PLA 橘"), "单元 0 的材质");
-  assert.ok(texts.includes("PETG 青"), "单元 1 的材质");
+  assert.ok(texts.includes("PLA"), "材质仅写基础名称");
+  assert.ok(texts.includes("PETG"), "材质仅写基础名称");
+  assert.equal(texts.some((text) => /^(PLA|PETG|PA)\s+\S+/.test(text)), false, "不显示「PLA 橘」「PETG 青」等具体颜色名");
+  const fills = canvas.rects().filter((c) => c[2] === 53 && c[3] === 110 && c[4] === 2).map((c) => c[5]);
+  for (const color of ["#FF7A45", "#2D7DFF", "#66CCFF", "#FFD633"]) assert.ok(fills.includes(color), `单元 ${color} 的底部颜色标签独立绘制`);
 });
 
 test("风扇所有档位都展示机型允许的全部通道，紧凑档不隐藏任何风扇", () => {
@@ -528,6 +550,26 @@ test("温度按设备能力自动显隐三个传感器并支持目标温度开�
   assert.equal(placeholder.includes("部件"), false);
 });
 
+test("AMS 材质文字不携带颜色名，仅保留基础材质且不误改正常产品名", () => {
+  const display = onlyAms(cloneDisplay(createDefaultDisplay()));
+  display.modules.find((m) => m.id === "ams:0").showRemaining = false;
+  const model = buildSampleModel("printing", now);
+  const texts = render(model, display).textValues();
+  assert.ok(texts.includes("PLA"));
+  assert.ok(texts.includes("PETG"));
+  assert.equal(texts.some((text) => /^(PLA|PETG|PA)\s+(橘|蓝|白|红|黑|黄|青|粉|绿|紫)/.test(text)), false);
+  const withSuffix = buildSampleModel("printing", now);
+  withSuffix.ui.amsUnits[0].slots[0].material = { text: "PLA 橘", stale: false };
+  withSuffix.ui.amsUnits[0].slots[1].material = { text: "PETG Blue", stale: false };
+  withSuffix.ui.amsUnits[0].slots[2].material = { text: "PLA Basic", stale: false };
+  const stripped = render(withSuffix, display).textValues();
+  assert.ok(stripped.includes("PLA"));
+  assert.ok(stripped.includes("PETG"));
+  assert.ok(stripped.includes("PLA Basic"), "非颜色后缀的材质名称保持原样");
+  assert.equal(stripped.includes("PLA 橘"), false);
+  assert.equal(stripped.includes("PETG Blue"), false);
+});
+
 test("最近上报可隐藏秒与故障摘要；AMS 可独立隐藏材质和余量且不泄露空槽旧料", () => {
   const model = buildSampleModel("printing", now);
   model.ui.updated = { text: "20:00:07", stale: false };
@@ -557,7 +599,8 @@ test("最近上报可隐藏秒与故障摘要；AMS 可独立隐藏材质和余�
   ams.showMaterial = false; ams.showRemaining = false;
   const chromeOnly = render(buildSampleModel("printing", now), amsDisplay).textValues();
   assert.ok(chromeOnly.includes("AMS 2 Pro · 0"));
-  assert.ok(chromeOnly.includes("有"));
+  assert.equal(chromeOnly.includes("有"), false, "即使关闭材质与余量也不显示存在文字");
+  assert.equal(chromeOnly.some((text) => /^\d+$/.test(text)), false, "关闭材质与余量后仍不显示槽位序号行");
   assert.equal(chromeOnly.some((text) => text.startsWith("PLA") || text === "78%"), false);
   // 空槽始终只显示空槽，即使关闭材质与余量也保持原有空槽规则。
   amsDisplay = onlyAms(cloneDisplay(createDefaultDisplay()));

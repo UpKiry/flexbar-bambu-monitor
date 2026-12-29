@@ -30,6 +30,15 @@ function trimmed(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+// 耗材颜色只由槽位底部色条表达；若上游材质串附带颜色后缀，绘制时只保留基础材质名。
+const MATERIAL_COLOR_SUFFIX = /(?:\s+|[-_])(?:红|橙|橘|黄|绿|青|蓝|紫|粉|黑|白|灰|棕|褐|银|金|米|咖啡|透明)(?:色)?\s*$|(?:\s+|[-_])(?:red|orange|yellow|green|cyan|blue|purple|pink|black|white|gr[ae]y|brown|silver|gold|clear|transparent)\s*$/iu;
+
+function materialName(value) {
+  const raw = textOf(value);
+  const base = raw.replace(MATERIAL_COLOR_SUFFIX, "").trim();
+  return base || raw;
+}
+
 function legacyUi(model) {
   if (model?.ui) return model.ui;
   // 兼容旧字符串模型；运行时路径始终有 ui。
@@ -314,8 +323,9 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
         const progressWidth = Math.max(0, Math.round(content * (compact ? 0.46 : wide ? 0.42 : 0.44)));
         const gap = compact ? 4 : 8;
         const layerWidth = Math.max(0, content - progressWidth - gap);
-        drawLayersInline(inner, layerWidth, mod);
-        drawProgressValue(inner + layerWidth + gap, progressWidth, mod, { large: false, barVisible: showBar });
+        // 进度在左、层数在右；两者仍共用底部进度条与同一模块设置。
+        drawProgressValue(inner, progressWidth, mod, { large: false, barVisible: showBar });
+        drawLayersInline(inner + progressWidth + gap, layerWidth, mod);
       } else if (showLayers) {
         drawLayersInline(inner, content, mod);
       } else if (showProgress) {
@@ -518,30 +528,32 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
         const exists = asReading(slot.exists);
         const color = asReading(slot.color);
         const empty = exists.text === "空";
+        // 槽位不显示原始编号或额外的存在状态行；真实 unit/slot ID 仍保留在模型中用于绑定与新鲜度判断。
         if (empty) {
-          // 已知空槽只显示「空槽」；不展示旧颜色、旧材质或余量。旧空槽证据仍带旧标记。
-          rect(sx, 28, 5, 22, COLORS.divider);
-          text(`${textOf(slot.unitId, "?")}:${textOf(slot.id, "?")}`, sx + 12, 28, 10, COLORS.secondary, 100, 400);
-          reading({ text: "空槽", stale: exists.stale }, sx + 12, 47, 15, 104, COLORS.foreground);
+          // 已知空槽不显示颜色标签，也不展示旧颜色、旧材质或余量；旧空槽证据仍带旧标记。
+          reading({ text: "空槽", stale: exists.stale }, sx, 38, 15, 112, COLORS.secondary);
           return;
         }
+        const colorStale = color.stale || exists.stale;
         const validColor = /^#[0-9a-f]{6}$/i.test(color.text);
-        const swatch = validColor ? color.text : COLORS.secondary;
-        ctx.globalAlpha = color.stale || exists.stale ? 0.5 : 1;
-        rect(sx, 28, 5, 22, swatch);
-        ctx.globalAlpha = 1;
-        if (color.stale && validColor) text("旧", sx - 1, 55, 8, COLORS.amber, 10);
-        text(`${textOf(slot.unitId, "?")}:${textOf(slot.id, "?")}`, sx + 12, 28, 10, COLORS.secondary, 53, 400);
-        reading(exists.text === "—" ? { ...exists, text: "未知" } : exists, sx + 68, 28, 10, 46, COLORS.secondary);
+        if (validColor) {
+          // 颜色标签水平放在槽位底部：中性细边保证深色耗材也有可见边界，旧颜色整体淡化并另标「旧」。
+          rect(sx, 52, 112, 4, COLORS.divider);
+          ctx.globalAlpha = colorStale ? 0.5 : 1;
+          rect(sx + 1, 53, 110, 2, color.text);
+          ctx.globalAlpha = 1;
+        }
+        if (colorStale) text("旧", sx + 101, 38, 8, COLORS.amber, 11, 400);
         const remaining = asReading(slot.remaining);
         const hasRemaining = showRemaining && remaining.text !== "—";
+        const material = { ...asReading(slot.material), text: materialName(slot.material?.text) };
         if (showMaterial && hasRemaining) {
-          reading(slot.material, sx + 12, 47, 14, 54, COLORS.foreground);
-          reading(remaining, sx + 68, 47, 12, 46, COLORS.foreground);
+          reading(material, sx, 38, 15, 60, COLORS.foreground);
+          reading(remaining, sx + 62, 38, 14, 50, COLORS.foreground);
         } else if (showMaterial) {
-          reading(slot.material, sx + 12, 47, 14, 102, COLORS.foreground);
+          reading(material, sx, 38, 15, 112, COLORS.foreground);
         } else if (hasRemaining) {
-          reading(remaining, sx + 12, 47, 15, 102, COLORS.foreground);
+          reading(remaining, sx, 38, 16, 112, COLORS.foreground);
         }
       });
     }

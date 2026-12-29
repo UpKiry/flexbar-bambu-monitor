@@ -9,15 +9,15 @@
 任务 · 层数 · 进度 · 剩余时间 · 喷嘴与热床 · 风扇 · AMS 槽位，一眼看全。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v0.10.0-cfe36b?labelColor=14181a&style=flat-square" />
-  <img alt="tests" src="https://img.shields.io/badge/tests-483%20passing-3fb950?labelColor=14181a&style=flat-square" />
+  <img alt="version" src="https://img.shields.io/badge/version-v0.10.1-cfe36b?labelColor=14181a&style=flat-square" />
+  <img alt="tests" src="https://img.shields.io/badge/tests-484%20passing-3fb950?labelColor=14181a&style=flat-square" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-8d9b90?labelColor=14181a&style=flat-square" />
   <img alt="platform" src="https://img.shields.io/badge/platform-macOS-8d9b90?labelColor=14181a&style=flat-square" />
   <img alt="node" src="https://img.shields.io/badge/node-%3E%3D20-8d9b90?labelColor=14181a&style=flat-square" />
   <img alt="CI" src="https://github.com/UpKiry/flexbar-bambu-monitor/actions/workflows/release.yml/badge.svg" />
 </p>
 
-**[⬇ 下载最新安装包](https://github.com/UpKiry/flexbar-bambu-monitor/releases/latest)**  ·  **[📚 文档导航](docs/README.md)**  ·  **[🧾 v0.10.0 发行说明](docs/releases/v0.10.0.md)**  ·  **[🐛 反馈问题](https://github.com/UpKiry/flexbar-bambu-monitor/issues)**
+**[⬇ 下载最新安装包](https://github.com/UpKiry/flexbar-bambu-monitor/releases/latest)**  ·  **[📚 文档导航](docs/README.md)**  ·  **[🧾 v0.10.1 发行说明](docs/releases/v0.10.1.md)**  ·  **[🐛 反馈问题](https://github.com/UpKiry/flexbar-bambu-monitor/issues)**
 
 </div>
 
@@ -46,8 +46,8 @@
 | 段落 | 读什么 |
 | --- | --- |
 | **设备 · 连接** | 自定义设备名永远占首段，不用型号顶替；云端连接与整机在线状态分开判断。 |
-| **任务 · 进度 · 温度** | 任务名与带语义色的打印状态并排；层数与百分比共用进度条；剩余时长旁给出预计完成时刻（仅正常打印中，旧估算标「旧」）。温度按能力显示喷嘴、热床与腔温，目标温度为独立开关。 |
-| **风扇 · AMS · 上报** | 四路风扇按机型能力与偏好显示；AMS 展示实际单元 / 槽位 ID、颜色、材质与可用余量，材质/余量可独立隐藏，AMS lite 不显示余量；最近上报时间与故障摘要合并，秒数可隐藏，故障详情按需接管。 |
+| **任务 · 进度 · 温度** | 任务名与带语义色的打印状态并排；进度百分比在左、层数在右并共用底部进度条；剩余时长旁给出预计完成时刻（仅正常打印中，旧估算标「旧」）。温度按能力显示喷嘴、热床与腔温，目标温度为独立开关。 |
+| **风扇 · AMS · 上报** | 四路风扇按机型能力与偏好显示；AMS 以底部颜色标签表达耗材颜色，槽位只保留基础材质与可用余量，不写颜色名、槽位编号或「有」等状态文字，空槽不绘制颜色标签；材质/余量可独立隐藏，AMS lite 不显示余量；最近上报时间与故障摘要合并，秒数可隐藏，故障详情按需接管。 |
 
 以上为 v2 默认的 8 个复合模块（其中故障详情按需出现）。打开本机后台的「显示」标签，可隐藏不用模块、重新排序、切换档位，并在右侧逐项开关模块内容、调整少量静态文字；旧版 v1 自定义布局读取时自动迁移并保留既有偏好。配置只在点击「保存并应用」后生效，并可随时恢复默认。
 
@@ -130,7 +130,7 @@ flowchart LR
 - **入口分层**：`src/plugin.js` 只做事件接线与生命周期，`src/runtime.js` 负责宿主事件、配置读写、UI 消息分发与绘制调度。
 - **依赖显式注入**：`auth/`、`cloud/`、`printer/`、`display/`、`util/` 按职责分层，通过 `createApi`、`createMqttClient`、`drawKeyFn` 传入依赖，可脱离宿主测试。
 - **发布目录**：`com.upkiry.bambumonitor.plugin/` 是 FlexDesigner 读取的插件目录（`manifest.json` + `ui/` + `resources/`），构建产物 `backend/` 不入库。
-- **测试**：31 个 `node:test` 文件、483 项测试，覆盖 mapper / reducer / presence / 调度预算 / Direct Draw、自定义布局与后台安全边界。
+- **测试**：31 个 `node:test` 文件、484 项测试，覆盖 mapper / reducer / presence / 调度预算 / Direct Draw、自定义布局与后台安全边界。
 
 ---
 
@@ -156,7 +156,7 @@ flowchart LR
 | 配置环境、找目录、写代码、构建测试 | [开发指南](docs/开发指南.md) |
 | 理解登录、模块关系、多设备与绘制生命周期 | [架构设计](docs/架构设计.md) |
 | 改 MQTT、字段映射、在线状态、时效、机型或 AMS | [设备协议与状态模型](docs/设备协议与状态模型.md) |
-| 查看最新变更 | [v0.10.0 发行说明](docs/releases/v0.10.0.md) |
+| 查看最新变更 | [v0.10.1 发行说明](docs/releases/v0.10.1.md) |
 | 确认测过什么、还缺什么 | [验证状态](docs/验证状态.md) |
 | 在 macOS 上做真机验收 | [macOS 真机验收指南](docs/macOS真机验收指南.md) |
 
