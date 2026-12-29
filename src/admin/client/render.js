@@ -10,7 +10,6 @@ function createRenderer({ document: documentRef, getState, model, format }) {
   const {
     createObservationContext,
     withFreshness,
-    formatTemperature,
     labelForPresence,
     labelForActivity,
     labelForLink,
@@ -45,6 +44,29 @@ function createRenderer({ document: documentRef, getState, model, format }) {
     if (className) node.className = className;
     if (text !== undefined && text !== null) node.textContent = String(text);
     return node;
+  }
+
+  function setTone(id, tone) {
+    const node = $(id);
+    if (node && node.dataset) node.dataset.tone = tone;
+  }
+
+  // 有效读数与「旧数据 / 更新时间未知」分开呈现：主值保持正常字号，附注小一号并转为琥珀色。
+  // 节点 textContent 仍包含附注，时效文案不丢失。
+  function appendReading(parent, tag, className, text) {
+    const value = String(text);
+    const match = /^(.*?)（(旧数据|更新时间未知)）$/.exec(value);
+    const node = create(tag, className, match ? match[1] : value);
+    if (match) node.appendChild(create("span", "freshness-note", `（${match[2]}）`));
+    parent.appendChild(node);
+    return node;
+  }
+
+  function setReading(id, text, className = "reading-value") {
+    const node = $(id);
+    if (!node) return null;
+    clear(node);
+    return appendReading(node, "span", className, text);
   }
 
   function renderAccountField(region) {
@@ -147,11 +169,13 @@ function createRenderer({ document: documentRef, getState, model, format }) {
     setText("ams-empty", units === null ? (ams && Object.hasOwn(ams, "units") ? "AMS 列表未知" : "尚无 AMS 数据") : units.length ? "" : "已上报空 AMS 列表");
     if (!list || !ams) return;
     const now = Date.now();
+    // 原始状态是低频诊断信息，视觉上排在槽位与分区之后。
+    const notes = [];
     if (ams.rawStatus !== null && ams.rawStatus !== undefined) {
-      list.appendChild(create("li", "status-item", `AMS 状态原始值：${withFreshness(ams.rawStatus, freshness?.fields?.rawStatus, observationContext, now)}`));
+      notes.push(create("li", "ams-note", `AMS 状态原始值：${withFreshness(ams.rawStatus, freshness?.fields?.rawStatus, observationContext, now)}`));
     }
     if (ams.rawTrayNow !== null && ams.rawTrayNow !== undefined && (!ams.current || !units)) {
-      list.appendChild(create("li", "status-item", `当前耗材原始值：${withFreshness(ams.rawTrayNow, freshness?.fields?.rawTrayNow, observationContext, now)}`));
+      notes.push(create("li", "ams-note", `当前耗材原始值：${withFreshness(ams.rawTrayNow, freshness?.fields?.rawTrayNow, observationContext, now)}`));
     }
     for (const unit of units || []) {
       if (!unit || typeof unit !== "object") continue;
@@ -173,17 +197,16 @@ function createRenderer({ document: documentRef, getState, model, format }) {
         if (supported.dryingMinutes === true && Number.isFinite(zone.dryingMinutes)) {
           values.push(`烘干剩余：${withFreshness(formatMinutes(zone.dryingMinutes), marks.dryingMinutes, observationContext, now)}`);
         }
-        if (values.length) list.appendChild(create("li", "status-item", `${unitLabel} · 分区 ${Number(zone.id) + 1} · ${values.join(" · ")}`));
+        if (values.length) list.appendChild(create("li", "status-item ams-zone", `${unitLabel} · 分区 ${Number(zone.id) + 1} · ${values.join(" · ")}`));
       }
       const slots = Array.isArray(unit.slots) ? unit.slots : null;
       if (!slots) {
-        list.appendChild(create("li", "status-item", `${unitLabel}：暂无槽位数据，槽位信息未知`));
+        list.appendChild(create("li", "status-item ams-note", `${unitLabel}：暂无槽位数据，槽位信息未知`));
         continue;
       }
-      if (!slots.length) list.appendChild(create("li", "status-item", `${unitLabel}：已上报空槽位列表`));
+      if (!slots.length) list.appendChild(create("li", "status-item ams-note", `${unitLabel}：已上报空槽位列表`));
       for (const slot of slots) {
         if (!slot || typeof slot !== "object") continue;
-        const item = create("li", "status-item");
         const exists = slot.exists === true ? "存在" : slot.exists === false ? "空槽" : "未知";
         const label = `${unitLabel} · 槽位 ${slot.id ?? "未知"}`;
         const slotFreshness = freshness?.units?.[unit.id]?.slots?.[slot.id] || {};
@@ -191,26 +214,59 @@ function createRenderer({ document: documentRef, getState, model, format }) {
         const observedAt = slotFreshness.exists?.at;
         const confirmedEmpty = slot.exists === false && slotFreshness.exists?.stale === false &&
           Number.isFinite(observedAt) && observedAt <= now && now - observedAt <= 5 * 60 * 1000;
-        if (confirmedEmpty) {
-          item.appendChild(create("span", "", `${label} · 耗材：${withFreshness(exists, slotFreshness.exists, observationContext, now)}`));
-          list.appendChild(item);
-          continue;
-        }
         const color = typeof slot.color === "string" && /^[0-9a-f]{8}$/i.test(slot.color) ? slot.color : null;
-        if (color) {
-          const swatch = create("span", "ams-color");
-          swatch.style.backgroundColor = `#${color}`;
-          swatch.setAttribute("aria-hidden", "true");
-          item.appendChild(swatch);
-        }
+        const stateClass = confirmedEmpty ? "is-empty" : slot.exists === true ? "is-loaded" : "is-unknown";
+        const dimSwatch = !confirmedEmpty && Boolean(slotFreshness.color?.stale || slotFreshness.exists?.stale);
+        const item = create("li", `status-item ams-slot ${stateClass}${dimSwatch ? " is-stale" : ""}`);
+        const swatch = create("span", "ams-color");
+        swatch.setAttribute("aria-hidden", "true");
+        // 已知新鲜空槽不显示旧颜色；未知或旧观察仍保留色条，只降低其存在感。
+        if (color && !confirmedEmpty) swatch.style.backgroundColor = `#${color}`;
+        item.appendChild(swatch);
+
+        const body = create("div", "ams-slot-body");
+        const top = create("div", "ams-slot-top");
+        top.appendChild(create("span", "ams-slot-label", label));
         const active = ams.current && String(ams.current.unitId) === String(unit.id) && String(ams.current.slotId) === String(slot.id);
-        const remaining = Number.isFinite(slot.remaining) && slot.remaining >= 0 && slot.remaining <= 100 ? `${slot.remaining}%` : "未知";
-        const rawState = slot.rawState === null || slot.rawState === undefined || slot.rawState === "" ? "未知" : String(slot.rawState);
-        const currentLabel = active ? `（${withFreshness("当前", freshness?.fields?.current, observationContext, now)}）` : "";
-        item.appendChild(create("span", "", `${label}${currentLabel} · 耗材：${withFreshness(exists, slotFreshness.exists, observationContext, now)} · 材质：${withFreshness(slot.material || "未知", slotFreshness.material, observationContext, now)} · 颜色：${withFreshness(color ? `#${color}` : "未知", slotFreshness.color, observationContext, now)}${capability.remaining === true ? ` · 余量：${withFreshness(remaining, slotFreshness.remaining, observationContext, now)}` : ""} · 状态原始值：${withFreshness(rawState, slotFreshness.rawState, observationContext, now)}`));
+        if (active) {
+          const currentText = withFreshness("当前", freshness?.fields?.current, observationContext, now);
+          const staleCurrent = /（旧数据）|（更新时间未知）/.test(currentText);
+          appendReading(top, "span", `ams-current${staleCurrent ? " is-stale" : ""}`, currentText);
+        }
+        body.appendChild(top);
+
+        const main = create("div", "ams-slot-main");
+        if (confirmedEmpty) {
+          main.appendChild(create("span", "ams-material", "空槽"));
+        } else {
+          appendReading(main, "span", "ams-material", withFreshness(slot.material || "未知", slotFreshness.material, observationContext, now));
+          if (capability.remaining === true) {
+            const remaining = Number.isFinite(slot.remaining) && slot.remaining >= 0 && slot.remaining <= 100 ? `${slot.remaining}%` : "未知";
+            appendReading(main, "span", "ams-remaining", withFreshness(remaining, slotFreshness.remaining, observationContext, now));
+          }
+        }
+        body.appendChild(main);
+
+        if (!confirmedEmpty) {
+          const rawState = slot.rawState === null || slot.rawState === undefined || slot.rawState === "" ? "未知" : String(slot.rawState);
+          const meta = [
+            `耗材：${withFreshness(exists, slotFreshness.exists, observationContext, now)}`,
+            `颜色：${withFreshness(color ? `#${color}` : "未知", slotFreshness.color, observationContext, now)}`,
+            `状态原始值：${withFreshness(rawState, slotFreshness.rawState, observationContext, now)}`,
+          ];
+          const metaNode = create("div", "ams-meta");
+          meta.forEach((part, index) => {
+            // 分隔符跟随前一项换行，避免「状态原始值」这类词组被拆到两行。
+            const tail = index === meta.length - 1;
+            metaNode.appendChild(create("span", tail ? "meta-piece meta-piece-tail" : "meta-piece", tail ? part : `${part} · `));
+          });
+          body.appendChild(metaNode);
+        }
+        item.appendChild(body);
         list.appendChild(item);
       }
     }
+    for (const note of notes) list.appendChild(note);
   }
 
   function renderHms(hms, freshness) {
@@ -224,7 +280,7 @@ function createRenderer({ document: documentRef, getState, model, format }) {
       const fields = [["代码", entry.code], ["属性", entry.attr], ["模块", entry.module]]
         .filter(([, value]) => value !== null && value !== undefined && value !== "")
         .map(([label, value]) => `${label}：${value}`);
-      list.appendChild(create("li", "status-item", withFreshness(fields.length ? fields.join(" · ") : "故障详情未知", freshness, observationContext, now)));
+      list.appendChild(create("li", "status-item fault-item", withFreshness(fields.length ? fields.join(" · ") : "故障详情未知", freshness, observationContext, now)));
     }
   }
 
@@ -293,16 +349,41 @@ function createRenderer({ document: documentRef, getState, model, format }) {
     const presence = observationContext?.presence;
     const presenceLabel = labelForPresence(presence, linkState, now);
     setText("printer-presence", presenceLabel);
+    const presenceTone = linkState !== "connected" ? "muted"
+      : presence?.state === "online" && model.telemetryActive(presence, now) ? "ok"
+        : presence?.state === "syncing" ? "muted"
+          : presence?.state === "online" || presence?.state === "offline" || presence?.state === "unresponsive" ? "warn"
+            : "muted";
+    setTone("printer-presence", presenceTone);
     setText("last-message", presence?.lastMessageAt != null ? formatDateTime(presence.lastMessageAt) : "尚未收到");
     setText("last-telemetry", presence?.lastTelemetryAt != null ? formatDateTime(presence.lastTelemetryAt) : "尚未收到");
     setText("activity", presence && (linkState !== "connected" || !model.telemetryActive(presence, now)) ? presenceLabel
       : withFreshness(labelForActivity(printerState.activity, printerState.rawActivity), fields.activity, observationContext, now));
     setText("task-name", withFreshness(printerState.taskName || "—", fields.taskName, observationContext, now));
-    setText("layer-text", `${withFreshness(Number.isFinite(printerState.layerNum) && printerState.layerNum >= 0 ? printerState.layerNum : "未知", fields.layerNum, observationContext, now)} / ${withFreshness(Number.isFinite(printerState.totalLayerNum) && printerState.totalLayerNum >= 0 ? printerState.totalLayerNum : "未知", fields.totalLayerNum, observationContext, now)}`);
+    const layerNode = $("layer-text");
+    if (layerNode) {
+      clear(layerNode);
+      const layer = Number.isFinite(printerState.layerNum) && printerState.layerNum >= 0 ? printerState.layerNum : "未知";
+      const total = Number.isFinite(printerState.totalLayerNum) && printerState.totalLayerNum >= 0 ? printerState.totalLayerNum : "未知";
+      appendReading(layerNode, "span", "reading-part", withFreshness(layer, fields.layerNum, observationContext, now));
+      layerNode.appendChild(create("span", "reading-separator", " / "));
+      appendReading(layerNode, "span", "reading-part", withFreshness(total, fields.totalLayerNum, observationContext, now));
+    }
     setText("progress-text", withFreshness(formatPercent(printerState.progressPercent), fields.progressPercent, observationContext, now));
-    setText("remaining-text", withFreshness(formatMinutes(printerState.remainingMinutes), fields.remainingMinutes, observationContext, now));
-    setText("nozzle-text", formatTemperature(printerState.nozzle, fields["nozzle.current"], fields["nozzle.target"], observationContext, now));
-    setText("bed-text", formatTemperature(printerState.bed, fields["bed.current"], fields["bed.target"], observationContext, now));
+    setReading("remaining-text", withFreshness(formatMinutes(printerState.remainingMinutes), fields.remainingMinutes, observationContext, now));
+    const renderTemperature = (id, sensor, currentMark, targetMark) => {
+      const node = $(id);
+      if (!node) return;
+      clear(node);
+      const current = typeof sensor?.current === "number" && Number.isFinite(sensor.current) ? `${Math.round(sensor.current)}℃` : "—";
+      appendReading(node, "span", "reading-part", withFreshness(current, currentMark, observationContext, now));
+      if (typeof sensor?.target === "number" && Number.isFinite(sensor.target)) {
+        node.appendChild(create("span", "reading-separator", " → "));
+        appendReading(node, "span", "reading-part", withFreshness(`${Math.round(sensor.target)}℃`, targetMark, observationContext, now));
+      }
+    };
+    renderTemperature("nozzle-text", printerState.nozzle, fields["nozzle.current"], fields["nozzle.target"]);
+    renderTemperature("bed-text", printerState.bed, fields["bed.current"], fields["bed.target"]);
     setText("error-code", `print_error：${formatErrorChannel(printerState.printError, fields.printError, observationContext, now)} · mc_print_error_code：${formatErrorChannel(printerState.printErrorCode, fields.printErrorCode, observationContext, now)}`);
     const hasReport = Number.isFinite(printerState.lastReportAt);
     setText("report-freshness", presence
@@ -340,19 +421,47 @@ function createRenderer({ document: documentRef, getState, model, format }) {
     }
     setHidden("temperature-card", !["nozzle", "bed", "chamber"].some(key => sensors[key] === true));
     setHidden("fan-card", !["fanPart", "fanAuxiliary", "fanChamber", "fanHeatbreak"].some(key => sensors[key] === true));
-    setText("hero-task", report.taskName ? withFreshness(report.taskName, fields.taskName, observationContext, now) : "等待打印任务");
-    setText("hero-progress", withFreshness(formatPercent(report.progressPercent), fields.progressPercent, observationContext, now));
-    setText("hero-state", observationContext && (observationContext.link !== "connected" || !model.telemetryActive(observationContext.presence, now))
-      ? labelForPresence(observationContext.presence, observationContext.link, now)
-      : withFreshness(labelForActivity(report.activity, report.rawActivity), fields.activity, observationContext, now));
+    setReading("hero-task", report.taskName ? withFreshness(report.taskName, fields.taskName, observationContext, now) : "等待打印任务");
+    const progressNode = $("hero-progress");
+    if (progressNode) {
+      clear(progressNode);
+      const progressText = withFreshness(formatPercent(report.progressPercent), fields.progressPercent, observationContext, now);
+      const staleProgress = /（旧数据）|（更新时间未知）/.test(progressText);
+      appendReading(progressNode, "span", "hero-progress-value", progressText);
+      progressNode.dataset.tone = staleProgress ? "stale" : "ok";
+    }
+    const heroState = $("hero-state");
+    const unavailable = observationContext && (observationContext.link !== "connected" || !model.telemetryActive(observationContext.presence, now));
+    if (unavailable) {
+      const stateText = labelForPresence(observationContext.presence, observationContext.link, now);
+      let stateTone = "muted";
+      if (observationContext.link === "connected") {
+        const presenceState = observationContext.presence?.state;
+        if (presenceState === "offline" || presenceState === "unresponsive") stateTone = "warn";
+        else if (presenceState === "online") stateTone = "warn";
+      }
+      setReading("hero-state", stateText);
+      setTone("hero-state", stateTone);
+    } else {
+      const stateText = withFreshness(labelForActivity(report.activity, report.rawActivity), fields.activity, observationContext, now);
+      const staleState = /（旧数据）|（更新时间未知）/.test(stateText);
+      let stateTone = "muted";
+      if (!staleState) {
+        if (report.activity === "printing" || report.activity === "finished") stateTone = "ok";
+        else if (report.activity === "paused" || report.activity === "preparing") stateTone = "warn";
+        else if (report.activity === "failed") stateTone = "danger";
+      }
+      setReading("hero-state", stateText);
+      setTone("hero-state", stateTone);
+    }
     const chamber = report.chamber?.current;
-    setText("chamber-text", Number.isFinite(chamber)
+    setReading("chamber-text", Number.isFinite(chamber)
       ? withFreshness(`${Math.round(chamber)}℃`, fields["chamber.current"], observationContext, now)
-      : "未知");
+      : "未知", "reading-part");
     for (const key of ["part", "auxiliary", "chamber", "heatbreak"]) {
       const value = report.fans?.[key];
       const text = Number.isFinite(value) && value >= 0 && value <= 100 ? `${Math.round(value)}%` : "未知";
-      setText(`fan-${key}`, value == null ? text : withFreshness(text, fields[`fans.${key}`], observationContext, now));
+      setReading(`fan-${key}`, value == null ? text : withFreshness(text, fields[`fans.${key}`], observationContext, now), "reading-part");
     }
   }
 
