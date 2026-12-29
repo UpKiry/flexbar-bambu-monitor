@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   DISPLAY_SCHEMA_VERSION, RAIL_WIDTH, MAX_AMS_MODULES,
-  MODULE_OPTIONS, TEXT_RULES,
+  MODULE_OPTIONS, TEXT_RULES, moduleMin,
   createDefaultDisplay, validateDisplayConfig, resolveDisplayConfig, migrateV1Display,
   allocateRail, measureRail, cloneDisplay,
 } = require("../src/display/custom-layout");
@@ -58,16 +58,29 @@ test("默认模板由 v2 模块系统生成，顺序固定并只启用 AMS 0", (
   assert.deepEqual(validated, display);
 });
 
-test("默认模板装入 2170 × 60 轨道，固定系统栏 180px 与可用宽度吻合", () => {
+test("默认模板装入 2170 × 60 轨道，温度与风扇同档同宽并共用固定系统栏 180px", () => {
   const display = createDefaultDisplay();
   const measured = measureRail(display);
   assert.equal(measured.available, RAIL_WIDTH);
-  assert.equal(measured.required, 1922);
+  assert.equal(measured.required, 1687);
   assert.ok(measured.required <= measured.available, `默认模板最小宽度 ${measured.required} 应可装入 ${measured.available}`);
   const allocated = allocateRail(display);
   assert.ok(allocated.every((item) => item.width >= measured.items.find((m) => m.id === item.id).min));
   assert.equal(allocated.at(-1).x + allocated.at(-1).width, RAIL_WIDTH + 180);
   assert.equal(allocated[0].x, 180);
+  const temperature = allocated.find((item) => item.id === "temperature");
+  const fans = allocated.find((item) => item.id === "fans");
+  assert.equal(temperature.width, 233);
+  assert.equal(fans.width, 233);
+  assert.equal(temperature.width, fans.width, "默认标准档温度与风扇逐像素等宽");
+  for (const size of ["compact", "standard", "wide"]) {
+    const temp = { ...display.modules.find((m) => m.id === "temperature"), size };
+    const fan = { ...display.modules.find((m) => m.id === "fans"), size };
+    assert.equal(moduleMin(temp), moduleMin(fan), `${size} 档最小宽度一致`);
+    // 隐藏某路温度不改变规格；同档仍与风扇等宽，不变成缩小的独立卡片。
+    const hidden = { ...temp, showNozzle: false, showBed: false };
+    assert.equal(moduleMin(hidden), moduleMin(fan));
+  }
 });
 
 test("隐藏全部可选模块仍是合法布局并分配为空轨道", () => {
@@ -210,7 +223,7 @@ test("容量校验按最小宽度拒绝超限，并指出可压缩或隐藏的�
     assert.equal(error.code, "invalid-display");
     const issue = error.issues.find((item) => item.code === "capacity");
     assert.ok(issue);
-    assert.equal(issue.details.required, 1922 - 512 + 1122);
+    assert.equal(issue.details.required, 1687 - 512 + 1122);
     assert.equal(issue.details.available, 1990);
     assert.ok(issue.moduleIds.includes("ams:0"));
     assert.match(issue.message, /超出可用宽度/);

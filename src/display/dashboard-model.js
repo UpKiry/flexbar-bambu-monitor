@@ -108,6 +108,7 @@ function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey 
   const chamber = {
     supported: Boolean(capabilities.sensors.chamber),
     current: reading(state.chamber?.current, 'chamber.current', number, v => String(Math.round(v))),
+    target: reading(state.chamber?.target, 'chamber.target', number, v => String(Math.round(v))),
   };
   return {
     tone: precondition ? 'muted' : freshFault ? 'critical' : display.tone,

@@ -97,7 +97,7 @@ function mapDeviceTemperatures(device, patch) {
   const bed = device.bed?.info;
   if (bed && Object.hasOwn(bed, "temp")) apply(bed.temp, "bedCurrent", "bedTarget");
   const ctc = device.ctc?.info;
-  if (ctc && Object.hasOwn(ctc, "temp")) apply(ctc.temp, "chamberCurrent");
+  if (ctc && Object.hasOwn(ctc, "temp")) apply(ctc.temp, "chamberCurrent", "chamberTarget");
   const extruder = device.extruder;
   if (!extruder || !Number.isInteger(extruder.state) || extruder.state < 0 || extruder.state > 0xffffffff) return;
   // 双喷头的 legacy 顶层温度可能是占位值，不能当作当前喷头。
@@ -430,7 +430,7 @@ function emptyPrinterState(printerId) {
     taskId: null,
     nozzle: { current: null, target: null },
     bed: { current: null, target: null },
-    chamber: { current: null },
+    chamber: { current: null, target: null },
     fans: { part: null, auxiliary: null, chamber: null, heatbreak: null },
     rawFans: { part: null, auxiliary: null, chamber: null, heatbreak: null },
     layerNum: null,

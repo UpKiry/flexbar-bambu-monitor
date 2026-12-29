@@ -511,6 +511,32 @@ test("chamber increments retain independent freshness across reconnect and devic
   assert.equal(resetForPrinter("next").chamber.current, null);
 });
 
+test("packed chamber current and target keep independent freshness, stale flags, clearing and reset", () => {
+  const first = reduceReport(null, {chamber_temper: 35}, {receivedAt: 1000}).state;
+  assert.equal(first.chamber.current, 35);
+  assert.equal(first.chamber.target, null, "legacy 仅当前温度，不虚构目标");
+  const packed = reduceReport(first, {device: {ctc: {info: {temp: 45 * 65536 + 32}}}}, {receivedAt: 2000}).state;
+  assert.deepEqual(packed.chamber, {current: 32, target: 45});
+  assert.deepEqual(packed.freshness.fields["chamber.current"], {at: 2000, stale: false});
+  assert.deepEqual(packed.freshness.fields["chamber.target"], {at: 2000, stale: false});
+
+  const disconnected = reduceConnection(packed, "disconnected");
+  const connected = reduceConnection(disconnected, "connected");
+  const partial = reduceReport(connected, {chamber_temper: 34}, {receivedAt: 3000}).state;
+  assert.deepEqual(partial.chamber, {current: 34, target: 45}, "缺失的新字段保留已有目标值");
+  assert.equal(partial.freshness.fields["chamber.current"].stale, false);
+  assert.equal(partial.freshness.fields["chamber.target"].stale, true, "新当前读数不能代替目标温度的恢复证据");
+
+  const invalid = reduceReport(packed, {device: {ctc: {info: {temp: -1}}}}, {receivedAt: 4000}).state;
+  assert.deepEqual(invalid.chamber, {current: 32, target: 45});
+  assert.equal(invalid.freshness.fields["chamber.target"].at, 2000, "非法打包值不刷新目标观测时间");
+  const zero = reduceReport(packed, {device: {ctc: {info: {temp: 0}}}}, {receivedAt: 5000}).state;
+  assert.deepEqual(zero.chamber, {current: 0, target: 0}, "0 度目标有效而非未知");
+  const cleared = reduceReport(zero, {device: {ctc: {info: {temp: null}}}}, {receivedAt: 6000}).state;
+  assert.deepEqual(cleared.chamber, {current: null, target: null});
+  assert.deepEqual(resetForPrinter("next").chamber, {current: null, target: null});
+});
+
 test("AMS rawInfo merges independently of slots and tracks its own freshness", () => {
   const report = (info, tray) => ({ ams: { ams: [{ id: "0", info, tray }] } });
   const first = reduceReport(null, report("101", [{ id: "0", remain: 20 }]), { receivedAt: 100 }).state;

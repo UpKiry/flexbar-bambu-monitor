@@ -59,7 +59,7 @@ function legacyUi(model) {
     eta: { text: "—", stale: false },
     layer: reading(layer), totalLayer: reading(totalLayer),
     nozzle: temperature(model?.nozzle), bed: temperature(model?.bed),
-    chamber: { supported: false, current: reading("—") },
+    chamber: { supported: false, current: reading("—"), target: reading("—") },
     fans: [], slots: [], amsUnits: [], amsLabel: "AMS", updated: reading(model?.updated),
     updatedShort: reading(model?.updated), fault: reading(model?.faults),
     faultHasRaw: Boolean(model?.faults && model.faults !== "—"), faultActive: false, urgent: false, feedback: null,
@@ -387,77 +387,75 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
       reading(ui.eta, inner, 39, etaSize, content, hasEta ? COLORS.accent : COLORS.secondary);
     }
 
-    function drawTemperatureCell(cx, cw, item, { count, showTargets, size }) {
-      const compact = size === "compact";
-      const wide = size === "wide";
-      const title = item.title;
-      const cur = asReading(item.current);
-      const target = item.target ? asReading(item.target) : null;
-      const withTarget = showTargets && target !== null;
-      let curSize; let targetSize; let slashSize; let degreeSize; let labelSize;
-      if (count === 1) {
-        labelSize = 12; curSize = wide ? 30 : compact ? 26 : 28; targetSize = wide ? 18 : 17; degreeSize = 14; slashSize = 14;
-      } else if (count === 2) {
-        labelSize = 12; curSize = compact ? 22 : wide ? 26 : 25; targetSize = compact ? 13 : wide ? 16 : 16; degreeSize = 13; slashSize = compact ? 12 : 13;
-      } else {
-        labelSize = compact ? 10 : 11;
-        curSize = compact ? 18 : wide ? 25 : 23;
-        targetSize = compact ? 12 : wide ? 16 : 14;
-        degreeSize = compact ? 11 : 13;
-        slashSize = compact ? 10 : 12;
-      }
-      label(title, cx, 15, cw, labelSize);
-      if (!withTarget) {
-        const degreeW = cur.text !== "—" ? measure("°", degreeSize, 400) + 2 : 0;
-        const used = reading(cur, cx, count === 1 ? 37 : 39, curSize, Math.max(0, cw - degreeW), COLORS.foreground);
-        if (cur.text !== "—") text("°", cx + used + 1, 37, degreeSize, COLORS.secondary, degreeW, 400);
-        return;
-      }
-      const gap = count === 3 && compact ? 1 : 3;
-      const slashW = measure("/", slashSize, 400) + gap * 2;
-      const degreeW = target.text !== "—" ? measure("°", degreeSize, 400) + 1 : 0;
-      const curMax = Math.floor(cw * 0.54);
-      const y = count === 1 ? 38 : 39;
-      let cursor = cx;
-      cursor += reading(cur, cursor, y, curSize, curMax, COLORS.foreground);
-      cursor += text("/", cursor + gap, y - 1, slashSize, COLORS.secondary, slashW - gap, 400) + gap;
-      const targetMax = Math.max(0, cw - (cursor - cx) - degreeW);
-      const used = reading(target, cursor, y, targetSize, targetMax, COLORS.foreground);
-      if (degreeW > 0) text("°", cursor + used + 1, y - 1, degreeSize, COLORS.secondary, degreeW, 400);
+    /** 温度读数：当前值大号前景色，度数小号淡色；旧值仍整体降色并保留「旧」。 */
+    function temperatureReading(value, x, y, size, degreeSize, maxWidth) {
+      const item = asReading(value);
+      const readable = item.text !== "—";
+      const stale = item.stale && readable;
+      const color = stale ? COLORS.stale : COLORS.foreground;
+      const degreeWidth = readable ? measure("°", degreeSize, 500) + 1 : 0;
+      const badgeWidth = stale ? 17 : 0;
+      const used = text(item.text, x, y, size, color, Math.max(0, maxWidth - degreeWidth - badgeWidth), 500);
+      let cursor = x + used;
+      if (readable) cursor += text("°", cursor + 1, y, degreeSize, stale ? COLORS.stale : COLORS.secondary, degreeWidth, 500);
+      if (stale) text("旧", cursor + 4, y, Math.min(10, Math.max(8, size * 0.52)), COLORS.amber, 13, 400);
+      return cursor - x + badgeWidth;
     }
 
-    /** 温度：按设备实际能力显示喷嘴 / 热床 / 腔温，配置开关只表达长期偏好。 */
+    /**
+     * 温度三联：在同一紧凑宽里每路一列，当前值大字在上、目标值小号淡色在下。
+     * 目标值不再带斜杠，也不与当前值同行；实际能力与显隐偏好决定列数。
+     */
+    function drawTemperatureCell(cx, cw, item, { count, size }) {
+      const compact = size === "compact";
+      const wide = size === "wide";
+      const withTarget = item.target !== null && item.target !== undefined;
+      let labelSize; let currentSize; let degreeSize; let targetSize;
+      if (count === 1) {
+        labelSize = 12; currentSize = wide ? 24 : 22; degreeSize = wide ? 15 : 14; targetSize = wide ? 13 : 12;
+      } else if (count === 2) {
+        labelSize = 12; currentSize = wide ? 22 : compact ? 19 : 20; degreeSize = wide ? 13 : compact ? 12 : 13; targetSize = wide ? 13 : compact ? 11 : 12;
+      } else {
+        labelSize = compact ? 10 : wide ? 12 : 11;
+        currentSize = wide ? 20 : 18;
+        degreeSize = compact ? 10 : wide ? 12 : 11;
+        targetSize = compact ? 10 : wide ? 12 : 11;
+      }
+      label(item.title, cx, 14, cw, labelSize);
+      temperatureReading(item.current, cx, withTarget ? 34 : 37, currentSize, degreeSize, cw);
+      if (!withTarget) return;
+      const target = asReading(item.target);
+      if (target.text === "—") return;
+      // 仅数值与度数的小号淡色文字，不加斜杠或额外标签；旧目标同样带「旧」。
+      reading({ ...target, text: `${target.text}°` }, cx, 50, targetSize, cw, COLORS.secondary);
+    }
+
+    /** 温度：按设备实际能力显示喷嘴 / 热床 / 腔温及其可选目标温度，配置开关只表达长期偏好。 */
     function drawTemperature(x, w, mod) {
       const inner = x + 12;
-      const right = x + w - 10;
-      const content = Math.max(0, right - inner);
+      const content = Math.max(0, w - 24);
       const showTargets = mod.showTargets !== false;
+      const targetOf = value => showTargets && value && asReading(value).text !== "—" ? value : null;
       const items = [];
       if (mod.showNozzle !== false && ui.nozzle?.supported) {
-        items.push({
-          title: trimmed(mod.nozzleLabel) || (showTargets ? "喷嘴 / 目标" : "喷嘴"),
-          current: ui.nozzle.current, target: ui.nozzle.target,
-        });
+        items.push({ title: trimmed(mod.nozzleLabel) || "喷嘴", current: ui.nozzle.current, target: targetOf(ui.nozzle.target) });
       }
       if (mod.showBed !== false && ui.bed?.supported) {
-        items.push({
-          title: trimmed(mod.bedLabel) || (showTargets ? "热床 / 目标" : "热床"),
-          current: ui.bed.current, target: ui.bed.target,
-        });
+        items.push({ title: trimmed(mod.bedLabel) || "热床", current: ui.bed.current, target: targetOf(ui.bed.target) });
       }
       if (mod.showChamber !== false && ui.chamber?.supported) {
-        items.push({ title: trimmed(mod.chamberLabel) || "腔温", current: ui.chamber.current, target: null });
+        items.push({ title: trimmed(mod.chamberLabel) || "腔温", current: ui.chamber.current, target: targetOf(ui.chamber.target) });
       }
       if (!items.length) {
         label("温度", inner, 15, content);
         reading({ text: "—", stale: false }, inner, 39, 20, content, COLORS.secondary);
         return;
       }
-      const gap = items.length > 1 ? (mod.size === "compact" ? 8 : 10) : 0;
-      const cw = Math.max(0, (content - gap * (items.length - 1)) / items.length);
+      const count = items.length;
+      const gap = count > 1 ? 2 : 0;
+      const cw = Math.max(0, Math.floor((content - gap * (count - 1)) / count));
       items.forEach((item, index) => {
-        const cx = Math.round(inner + index * (cw + gap));
-        drawTemperatureCell(cx, Math.floor(cw), item, { count: items.length, showTargets, size: mod.size });
+        drawTemperatureCell(inner + index * (cw + gap), cw, item, { count, size: mod.size });
       });
     }
 

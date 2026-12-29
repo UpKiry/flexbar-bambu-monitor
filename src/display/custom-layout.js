@@ -36,8 +36,8 @@ const TEXT_FIELDS = {
     suffix: { kind: "suffix", title: "时长后缀", placeholder: "显示在时长后" },
   },
   temperature: {
-    nozzleLabel: { kind: "label", title: "喷嘴标题", placeholder: "默认：喷嘴 / 目标" },
-    bedLabel: { kind: "label", title: "热床标题", placeholder: "默认：热床 / 目标" },
+    nozzleLabel: { kind: "label", title: "喷嘴标题", placeholder: "默认：喷嘴" },
+    bedLabel: { kind: "label", title: "热床标题", placeholder: "默认：热床" },
     chamberLabel: { kind: "label", title: "腔温标题", placeholder: "默认：腔温" },
   },
   updated: {
@@ -95,7 +95,8 @@ const MODULE_SPECS = {
   job: { name: "任务与状态", min: { compact: 160, standard: 210, wide: 300 }, weight: { compact: 1, standard: 1.5, wide: 2.2 } },
   print: { name: "层数与进度", min: { compact: 200, standard: 250, wide: 330 }, weight: { compact: 1, standard: 1.35, wide: 1.9 } },
   remaining: { name: "预计剩余与完成", min: { compact: 140, standard: 170, wide: 230 }, weight: { compact: 1, standard: 1.25, wide: 1.75 } },
-  temperature: { name: "温度", min: { compact: 330, standard: 430, wide: 560 }, weight: { compact: 1, standard: 1.45, wide: 1.9 } },
+  // 温度与风扇共用同一套紧凑遥测规格：同档最小宽度与分配权重一致，默认标准档两者等宽。
+  temperature: { name: "温度", min: { compact: 190, standard: 195, wide: 240 }, weight: { compact: 1, standard: 1.1, wide: 1.4 } },
   fans: { name: "风扇", min: { compact: 190, standard: 195, wide: 240 }, weight: { compact: 1, standard: 1.1, wide: 1.4 } },
   updated: { name: "最近设备上报", min: { compact: 130, standard: 155, wide: 215 }, weight: { compact: 1, standard: 1.3, wide: 1.8 } },
   ams: { name: "AMS", min: { compact: 268, standard: 512, wide: 1122 }, weight: { compact: 1, standard: 1.05, wide: 1 } },
@@ -172,18 +173,8 @@ function createDefaultDisplay(revision = 0) {
   return { version: DISPLAY_SCHEMA_VERSION, revision, modules };
 }
 
-const TEMPERATURE_MIN = {
-  compact: { 1: 150, 2: 270, 3: 330 },
-  standard: { 1: 180, 2: 340, 3: 430 },
-  wide: { 1: 230, 2: 430, 3: 560 },
-};
-
-/** 温度模块按配置为可见的温度数量取最小宽度，避免只显示一个温度时仍占三列空间。 */
+/** 模块最小宽度只由类型与档位决定；温度不再因启用传感器数量改变占位。 */
 function moduleMin(module) {
-  if (module.type === "temperature") {
-    const count = ["showNozzle", "showBed", "showChamber"].filter((field) => module[field] !== false).length;
-    return TEMPERATURE_MIN[module.size]?.[Math.max(1, Math.min(3, count))] ?? MODULE_SPECS.temperature.min[module.size];
-  }
   return MODULE_SPECS[module.type]?.min[module.size];
 }
 

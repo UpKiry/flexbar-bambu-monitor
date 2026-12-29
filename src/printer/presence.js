@@ -10,7 +10,7 @@ function hasTelemetry(raw) {
   const measured = value => value !== null && value !== undefined && value !== "";
   const hasFields = (object, fields) => fields.some(key => measured(object?.[key]));
   const telemetryFields = ["progressPercent", "remainingMinutes", "nozzleCurrent", "nozzleTarget",
-    "bedCurrent", "bedTarget", "chamberCurrent", "layerNum", "totalLayerNum", "printError", "printErrorCode"];
+    "bedCurrent", "bedTarget", "chamberCurrent", "chamberTarget", "layerNum", "totalLayerNum", "printError", "printErrorCode"];
   if (hasFields(patch, telemetryFields)) return true;
   if (patch.activity && patch.activity !== "unknown") return true;
   // An explicitly empty HMS list reports no errors and is valid telemetry.

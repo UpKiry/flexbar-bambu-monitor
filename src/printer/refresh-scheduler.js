@@ -5,7 +5,7 @@ const PERIODIC_INTERVAL_MS = 15 * 60_000;
 const CORE_FIELDS = ["activity", "nozzle.current", "bed.current"];
 const MEASURED_FIELDS = new Set([
   ...CORE_FIELDS, "progressPercent", "remainingMinutes", "layerNum", "totalLayerNum",
-  "nozzle.target", "bed.target", "chamber.current", "printError", "printErrorCode", "hms",
+  "nozzle.target", "bed.target", "chamber.current", "chamber.target", "printError", "printErrorCode", "hms",
   "fans.part", "fans.auxiliary", "fans.chamber", "fans.heatbreak",
 ]);
 

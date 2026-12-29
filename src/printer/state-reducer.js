@@ -21,7 +21,7 @@ const FRESH_FIELDS = {
   activity: "activity", rawActivity: "rawActivity", progressPercent: "progressPercent",
   remainingMinutes: "remainingMinutes", taskName: "taskName", rawTaskName: "rawTaskName",
   taskId: "taskId", nozzleCurrent: "nozzle.current", nozzleTarget: "nozzle.target",
-  bedCurrent: "bed.current", bedTarget: "bed.target", chamberCurrent: "chamber.current", layerNum: "layerNum",
+  bedCurrent: "bed.current", bedTarget: "bed.target", chamberCurrent: "chamber.current", chamberTarget: "chamber.target", layerNum: "layerNum",
   totalLayerNum: "totalLayerNum", printError: "printError", printErrorCode: "printErrorCode", hms: "hms",
 };
 const { amsAbsenceIsFresh } = require("./observation-policy");
@@ -169,6 +169,7 @@ function reduceReport(state, raw, { receivedAt = Date.now(), amsIdentities = [] 
   if (Object.hasOwn(patch, "bedCurrent")) next.bed = { ...next.bed, current: patch.bedCurrent };
   if (Object.hasOwn(patch, "bedTarget")) next.bed = { ...next.bed, target: patch.bedTarget };
   if (Object.hasOwn(patch, "chamberCurrent")) next.chamber = { ...next.chamber, current: patch.chamberCurrent };
+  if (Object.hasOwn(patch, "chamberTarget")) next.chamber = { ...next.chamber, target: patch.chamberTarget };
 
   for (const group of ["fans", "rawFans"]) {
     if (!patch[group]) continue;

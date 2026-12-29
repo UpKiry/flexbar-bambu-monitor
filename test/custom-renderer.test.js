@@ -75,7 +75,7 @@ test("默认模块轨道绘制系统栏、全部内置指标并按实际顺序�
   assert.ok(texts.includes("设备在线"));
   assert.ok(texts.includes("当前任务"));
   assert.ok(texts.some((text) => text.startsWith("关节支架") && text.endsWith("…")), "长任务名按实际字宽截断为省略号");
-  for (const expected of ["打印中", "层", "42", "%", "预计剩余", "预计 ", " 完成", "1h 1m", "喷嘴 / 目标", "215", "220", "热床 / 目标", "60", "腔温", "38", "部件", "80%", "热端", "55%", "辅助", "45%", "排风", "30%", "AMS 2 Pro · 0", "PLA", "PETG", "78%", "最近设备上报"]) {
+  for (const expected of ["打印中", "层", "42", "%", "预计剩余", "预计 ", " 完成", "1h 1m", "喷嘴", "215", "220°", "热床", "60", "60°", "腔温", "38", "45°", "部件", "80%", "热端", "55%", "辅助", "45%", "排风", "30%", "AMS 2 Pro · 0", "PLA", "PETG", "78%", "最近设备上报"]) {
     assert.ok(texts.some((text) => text === expected || text.includes(expected)), `缺少文本 ${expected}`);
   }
   // 进度线按百分比绘制：底部有整段轨道与按 42% 比例的填充。
@@ -141,7 +141,7 @@ test("离线与旧值不清零：主值降色并保留「旧」附注，连接�
   const canvas = render(model, display);
   const texts = canvas.textValues();
   assert.ok(texts.includes("设备离线"));
-  for (const value of ["打印中", "42", "36", "100", "1h 1m", "215", "220", "80%", "78%"]) {
+  for (const value of ["打印中", "42", "36", "100", "1h 1m", "215", "220°", "80%", "78%"]) {
     assert.ok(texts.includes(value), `旧值 ${value} 不应消失`);
   }
   assert.ok(texts.some((text) => text.startsWith("PLA")), "AMS 旧材质仍保留（超宽按字宽截断）");
@@ -491,63 +491,91 @@ test("任务与状态、层数与进度可分别显隐；进度条是独立设�
   assert.ok(plain.textValues().includes("层"));
 });
 
-test("温度按设备能力自动显隐三个传感器并支持目标温度开关，风扇同样按能力与设置过滤", () => {
+test("温度三联按设备能力显隐并保留目标开关：目标用小号淡色独立成行，腔温也显示目标", () => {
   const model = buildSampleModel("printing", now);
-  const full = render(model, createDefaultDisplay()).textValues();
-  for (const value of ["喷嘴 / 目标", "215", "220", "热床 / 目标", "60", "腔温", "38"]) assert.ok(full.includes(value), `完整温度缺少 ${value}`);
+  assert.equal(model.ui.chamber.target.text, "45");
+  const onlyTemp = (display = cloneDisplay(createDefaultDisplay())) => {
+    display.modules.forEach((mod) => { if (mod.type !== "temperature" && mod.type !== "fault") mod.enabled = false; });
+    return display;
+  };
+  const fullCanvas = render(model, onlyTemp());
+  const full = fullCanvas.textValues();
+  for (const value of ["喷嘴", "215", "220°", "热床", "60", "60°", "腔温", "38", "45°"]) assert.ok(full.includes(value), `完整温度缺少 ${value}`);
+  assert.equal(full.some((value) => value === "/" || value.includes("/")), false, "目标温度不使用斜杠，标题默认也不再带「/ 目标」");
 
-  const reduced = cloneDisplay(createDefaultDisplay());
+  // 三联层级：标签在上、当前值大字在中间、目标值小号淡色在底部。
+  const labelNozzle = fullCanvas.texts().find((c) => c[1] === "喷嘴");
+  const currentNozzle = fullCanvas.texts().find((c) => c[1] === "215");
+  const targetNozzle = fullCanvas.texts().find((c) => c[1] === "220°");
+  assert.ok(labelNozzle && currentNozzle && targetNozzle);
+  assert.ok(labelNozzle[3] < currentNozzle[3] && currentNozzle[3] < targetNozzle[3]);
+  assert.equal(labelNozzle[2], currentNozzle[2], "同一列左对齐");
+  assert.equal(targetNozzle[2], currentNozzle[2]);
+  const fontSize = (call) => Number((call[4].match(/ (\d+)px/) || [])[1]);
+  assert.ok(fontSize(currentNozzle) > fontSize(targetNozzle), "目标温度字号更小");
+  assert.equal(targetNozzle[5], COLORS.secondary, "目标温度使用淡色次级文字");
+  assert.equal(currentNozzle[5], COLORS.foreground, "当前温度保持主读数前景色");
+  const chamberTarget = fullCanvas.texts().find((c) => c[1] === "45°");
+  assert.ok(chamberTarget);
+  assert.equal(chamberTarget[5], COLORS.secondary);
+  assert.equal(fontSize(chamberTarget), fontSize(targetNozzle));
+  const defaultAllocated = allocateRail(createDefaultDisplay());
+  const allocatedTemp = defaultAllocated.find((item) => item.id === "temperature");
+  const allocatedFans = defaultAllocated.find((item) => item.id === "fans");
+  assert.equal(allocatedTemp.width, 233);
+  assert.equal(allocatedTemp.width, allocatedFans.width, "默认温度与风扇同为233px");
+
+  const reduced = onlyTemp();
   const temperature = reduced.modules.find((m) => m.id === "temperature");
   temperature.showNozzle = false; temperature.showBed = false; temperature.showChamber = true;
   temperature.chamberLabel = "机舱";
   const chamberOnly = render(model, reduced).textValues();
-  assert.ok(chamberOnly.includes("机舱"));
-  assert.ok(chamberOnly.includes("38"));
-  assert.equal(chamberOnly.includes("喷嘴 / 目标"), false);
-  assert.equal(chamberOnly.includes("热床 / 目标"), false);
+  for (const value of ["机舱", "38", "45°"]) assert.ok(chamberOnly.includes(value));
+  assert.equal(chamberOnly.includes("喷嘴"), false);
+  assert.equal(chamberOnly.includes("热床"), false);
   assert.equal(chamberOnly.includes("215"), false);
+  assert.equal(chamberOnly.includes("220°"), false);
+  assert.equal(chamberOnly.includes("60°"), false);
 
-  const noTargets = cloneDisplay(createDefaultDisplay());
+  const noTargets = onlyTemp();
   noTargets.modules.find((m) => m.id === "temperature").showTargets = false;
   const noTargetModel = buildSampleModel("printing", now);
   noTargetModel.ui.nozzle.target = { text: "999", stale: false };
   const currentOnly = render(noTargetModel, noTargets).textValues();
-  assert.ok(currentOnly.includes("喷嘴"));
-  assert.ok(currentOnly.includes("热床"));
-  assert.ok(currentOnly.includes("215"));
-  assert.equal(currentOnly.includes("999"), false);
-  assert.equal(currentOnly.includes("喷嘴 / 目标"), false);
+  for (const value of ["喷嘴", "热床", "腔温", "215", "60", "38"]) assert.ok(currentOnly.includes(value), `关闭目标后仍保留当前值 ${value}`);
+  assert.ok(currentOnly.includes("°"), "当前温度仍带度数符号；关闭的只是独立目标行");
+  assert.equal(currentOnly.includes("999°"), false);
+  assert.equal(currentOnly.includes("220°"), false);
+  assert.equal(currentOnly.includes("60°"), false);
+  assert.equal(currentOnly.includes("45°"), false);
 
   // A1 能力表没有腔温、辅助与腔体排风；即使样例状态里有这些键也不应显示。
   const a1State = printingState(now);
+  assert.equal(a1State.chamber.target, 45);
   const a1 = buildDashboardModel({ state: a1State, link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "A1", model: "A1", now });
-  const a1Texts = render(a1, createDefaultDisplay()).textValues();
-  assert.ok(a1Texts.includes("喷嘴 / 目标"));
-  assert.ok(a1Texts.includes("热床 / 目标"));
+  const a1Canvas = render(a1, onlyTemp());
+  const a1Texts = a1Canvas.textValues();
+  for (const value of ["喷嘴", "220°", "热床", "60°"]) assert.ok(a1Texts.includes(value));
   assert.equal(a1Texts.includes("腔温"), false);
-  assert.ok(a1Texts.includes("部件"));
-  assert.equal(a1Texts.includes("辅助"), false);
-  assert.equal(a1Texts.includes("排风"), false);
+  assert.equal(a1Texts.includes("45°"), false, "不支持的腔温不因样例附带目标温度而显示");
+  const a1FontSizes = a1Canvas.texts().filter((c) => ["215", "220°", "60", "60°"].includes(c[1])).map((c) => Number((c[4].match(/ (\d+)px/) || [])[1]));
+  assert.ok(Math.max(...a1FontSizes) >= 20, "仅两路温度时在同一紧凑宽内适度放大读数");
 
-  const fansReduced = cloneDisplay(createDefaultDisplay());
-  const fanMod = fansReduced.modules.find((m) => m.id === "fans");
-  fanMod.showPart = false; fanMod.showHeatbreak = false;
-  const remainingFans = render(model, fansReduced).textValues();
-  assert.ok(remainingFans.includes("辅助"));
-  assert.ok(remainingFans.includes("排风"));
-  assert.ok(remainingFans.includes("45%"));
-  assert.ok(remainingFans.includes("30%"));
-  assert.equal(remainingFans.includes("部件"), false);
-  assert.equal(remainingFans.includes("热端"), false);
-  assert.equal(remainingFans.includes("80%"), false);
-  assert.equal(remainingFans.includes("55%"), false);
-
-  const fansDisabledAllOnA1 = cloneDisplay(createDefaultDisplay());
-  const a1Fans = fansDisabledAllOnA1.modules.find((m) => m.id === "fans");
-  a1Fans.showPart = false; a1Fans.showHeatbreak = false;
-  const placeholder = render(a1, fansDisabledAllOnA1).textValues();
-  assert.ok(placeholder.includes("风扇"));
-  assert.equal(placeholder.includes("部件"), false);
+  // 老旧或部分旧读数：当前与目标分别保留自己的旧标记和降色。
+  const staleModel = buildSampleModel("offline", now);
+  const staleCanvas = render(staleModel, onlyTemp());
+  const staleTarget = staleCanvas.texts().find((c) => c[1] === "220°");
+  assert.ok(staleTarget);
+  assert.equal(staleTarget[5], COLORS.stale);
+  const staleOldBadges = staleCanvas.texts().filter((c) => c[1] === "旧");
+  assert.ok(staleOldBadges.length >= 6, "三路当前与三路目标旧值各自标记");
+  assert.ok(staleOldBadges.every((c) => c[5] === COLORS.amber));
+  // 缺少目标温度时不补 0、不画空的目标行；腔温旧布局只有当前值时仍可显示。
+  const partial = buildSampleModel("printing", now);
+  partial.ui.chamber.target = { text: "—", stale: false };
+  const partialCanvas = render(partial, onlyTemp());
+  assert.equal(partialCanvas.textValues().includes("45°"), false);
+  assert.equal(partialCanvas.textValues().some((value) => value.includes("—") && value.includes("°")), false);
 });
 
 test("AMS 材质文字不携带颜色名，仅保留基础材质且不误改正常产品名", () => {

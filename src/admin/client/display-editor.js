@@ -695,10 +695,7 @@ function createDisplayEditor({ document: documentRef, getState, api, renderer, l
       input.type = "text";
       input.maxLength = limit;
       input.value = mod[field] || "";
-      let placeholder = definition.placeholder;
-      if (mod.type === "temperature" && mod.showTargets === false && field === "nozzleLabel") placeholder = "默认：喷嘴";
-      if (mod.type === "temperature" && mod.showTargets === false && field === "bedLabel") placeholder = "默认：热床";
-      input.placeholder = placeholder;
+      input.placeholder = definition.placeholder;
       const count = create("span", "display-char-count", `${Array.from(input.value).length}/${limit}`);
       labelNode.setAttribute("for", input.id);
       on(input, "input", () => {

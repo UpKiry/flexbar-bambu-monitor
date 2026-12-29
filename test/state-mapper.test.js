@@ -195,9 +195,11 @@ test("task switches are detected only when a task name is present", () => {
 });
 
 
-test("chamber temperature uses only the printer field and validates values", () => {
+test("chamber temperature uses only the printer field and validates current values", () => {
   assert.equal(emptyPrinterState().chamber.current, null);
+  assert.equal(emptyPrinterState().chamber.target, null);
   for (const value of [0, -2, 32.5, "35.5", null]) {
+    // Legacy chamber_temper 只携带当前温度；目标温度仅来自新协议 device.ctc.info.temp 的高 16 位。
     assert.deepEqual(mapReport({chamber_temper: value}), {chamberCurrent: value === null ? null : Number(value)});
   }
   for (const value of ["", "bad", true, {}, [], undefined, Infinity]) {
@@ -224,6 +226,7 @@ test("new printer temperatures decode independently and select extruder by ID", 
   assert.equal(patch.bedCurrent, 42);
   assert.equal(patch.bedTarget, 60);
   assert.equal(patch.chamberCurrent, 35);
+  assert.equal(patch.chamberTarget, 65, "腔温目标温度来自打包值高 16 位");
   assert.equal(patch.nozzleCurrent, 220);
   assert.equal(patch.nozzleTarget, 240);
   assert.deepEqual(mapReport({device: {bed: {info: {temp: 0}}}}), {bedCurrent: 0, bedTarget: 0});
@@ -237,6 +240,8 @@ test("new temperatures reject invalid packed values and ambiguous active nozzles
     assert.equal(mapReport({bed_temper: 21, device: {bed_temp: temp}}).bedCurrent, 21);
   }
   assert.deepEqual(mapReport({device: {bed_temp: null}}), {bedCurrent: null, bedTarget: null});
+  assert.deepEqual(mapReport({device: {ctc: {info: {temp: null}}}}), {chamberCurrent: null, chamberTarget: null});
+  assert.deepEqual(mapReport({device: {ctc: {info: {temp: 0}}}}), {chamberCurrent: 0, chamberTarget: 0}, "0 度当前与目标温度均有效");
   for (const extruder of [
     {info: [{id: 0, temp: 200}]},
     {state: 0x12, info: [{id: 0, temp: 200}]},

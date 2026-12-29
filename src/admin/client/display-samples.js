@@ -6,7 +6,7 @@ const { buildDashboardModel } = require("../../display/dashboard");
 
 const MARK_FIELDS = [
   "activity", "rawActivity", "progressPercent", "remainingMinutes", "taskName", "layerNum", "totalLayerNum",
-  "nozzle.current", "nozzle.target", "bed.current", "bed.target", "chamber.current",
+  "nozzle.current", "nozzle.target", "bed.current", "bed.target", "chamber.current", "chamber.target",
   "printError", "printErrorCode", "hms", "reportStale",
 ];
 
@@ -60,7 +60,7 @@ function printingState(at = Date.now()) {
     totalLayerNum: 100,
     nozzle: { current: 215, target: 220 },
     bed: { current: 60, target: 60 },
-    chamber: { current: 38 },
+    chamber: { current: 38, target: 45 },
     fans: { part: 80, auxiliary: 45, chamber: 30, heatbreak: 55 },
     presence: { state: "online", source: "telemetry", lastTelemetryAt: at },
     ams: { units: [{ id: "0", model: "AMS 2 Pro", slots: ams2ProSlots() }] },
@@ -77,7 +77,7 @@ function idleState(at = Date.now()) {
     totalLayerNum: 0,
     nozzle: { current: 28, target: 0 },
     bed: { current: 25, target: 0 },
-    chamber: { current: 26 },
+    chamber: { current: 26, target: 0 },
     fans: { part: 0, auxiliary: 0, chamber: 0, heatbreak: 0 },
     presence: { state: "online", source: "telemetry", lastTelemetryAt: at },
     ams: { units: [] },

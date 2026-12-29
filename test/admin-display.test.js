@@ -485,18 +485,21 @@ test("所有复合模块在检查器中暴露对应显示选项，切换即校�
   assert.equal(editor.draft.modules.find((m) => m.id === "job").showStatus, true);
   assert.equal(node("display-save-btn").disabled, false, "恢复一项内容后错误消失且可保存");
 
-  // 温度：关闭腔温只影响内容选项，不篡改档位；关闭目标后别名占位随内容改变。
+  // 温度：显隐选项不改档位；别名默认始终是简洁的传感器名，不随目标开关改写。
   moduleInfo(node, "temperature").dispatch("click");
   const chamber = node("display-option-showChamber");
   chamber.checked = false; chamber.dispatch("change");
   assert.equal(editor.draft.modules.find((m) => m.id === "temperature").showChamber, false);
   assert.equal(node("display-text-nozzleLabel").maxLength, 16);
-  assert.equal(node("display-text-bedLabel").placeholder, "默认：热床 / 目标");
+  assert.equal(node("display-text-nozzleLabel").placeholder, "默认：喷嘴");
+  assert.equal(node("display-text-bedLabel").placeholder, "默认：热床");
+  assert.equal(node("display-text-chamberLabel").placeholder, "默认：腔温");
   const targets = node("display-option-showTargets");
   targets.checked = false; targets.dispatch("change");
   assert.equal(editor.draft.modules.find((m) => m.id === "temperature").showTargets, false);
   assert.equal(node("display-text-nozzleLabel").placeholder, "默认：喷嘴");
   assert.equal(node("display-text-bedLabel").placeholder, "默认：热床");
+  assert.equal(node("display-text-chamberLabel").placeholder, "默认：腔温");
 
   // AMS：材质与余量开关独立，且不会改写不可变的身份字段。
   moduleInfo(node, "ams:0").dispatch("click");

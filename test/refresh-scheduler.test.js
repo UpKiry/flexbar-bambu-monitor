@@ -84,6 +84,33 @@ test("online stale measurements wait thirty seconds before a field refresh", () 
   assert.equal(clock.due(), "fields");
 });
 
+test("stale chamber target is measured refresh work and clears only after its own valid report", () => {
+  const clock = setup();
+  clock.scheduler.broker(true);
+  clock.advance(5_000);
+  assert.equal(clock.due(), null);
+  clock.report({device: {ctc: {info: {temp: 45 * 65536 + 32}}}});
+  assert.deepEqual(clock.state.chamber, {current: 32, target: 45});
+  // 人工只把目标标旧，确保触发刷新的是 chamber.target 而非伴随的当前温度。
+  clock.state.freshness.fields["chamber.target"].stale = true;
+  clock.scheduler.observe(clock.state);
+  clock.advance(29_999);
+  assert.equal(clock.due(), null);
+  clock.advance(1);
+  assert.equal(clock.due(), "fields");
+  clock.requested();
+  clock.report({chamber_temper: 33});
+  assert.equal(clock.state.freshness.fields["chamber.current"].stale, false);
+  assert.equal(clock.state.freshness.fields["chamber.target"].stale, true, "只重报当前温度不能清除目标旧标记");
+  clock.scheduler.observe(clock.state);
+  clock.advance(5 * MINUTE);
+  assert.equal(clock.due(), "fields", "仍陈旧的目标温度继续在冷却后请求补全");
+  clock.requested();
+  clock.report({device: {ctc: {info: {temp: 45 * 65536 + 34}}}});
+  assert.deepEqual(clock.state.chamber, {current: 34, target: 45});
+  assert.equal(clock.state.freshness.fields["chamber.target"].stale, false);
+});
+
 test("multiple stale fields, including nested AMS measurements, share one refresh and cooldown", () => {
   const clock = setup();
   clock.scheduler.broker(true);
