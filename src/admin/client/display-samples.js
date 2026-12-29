@@ -60,6 +60,7 @@ function printingState(at = Date.now()) {
     totalLayerNum: 100,
     nozzle: { current: 215, target: 220 },
     bed: { current: 60, target: 60 },
+    chamber: { current: 38 },
     fans: { part: 80, auxiliary: 45, chamber: 30, heatbreak: 55 },
     presence: { state: "online", source: "telemetry", lastTelemetryAt: at },
     ams: { units: [{ id: "0", model: "AMS 2 Pro", slots: ams2ProSlots() }] },
@@ -76,6 +77,7 @@ function idleState(at = Date.now()) {
     totalLayerNum: 0,
     nozzle: { current: 28, target: 0 },
     bed: { current: 25, target: 0 },
+    chamber: { current: 26 },
     fans: { part: 0, auxiliary: 0, chamber: 0, heatbreak: 0 },
     presence: { state: "online", source: "telemetry", lastTelemetryAt: at },
     ams: { units: [] },
@@ -89,6 +91,25 @@ function offlineState(at, now) {
   state.ams.units[0].slots[0].color = "FF7A45FF";
   void now;
   return state;
+}
+
+/** 暂停时保留真实剩余时长，但不推算预计完成时刻。 */
+function pausedState(at = Date.now()) {
+  const state = printingState(at);
+  state.activity = "paused";
+  return markFreshness(state, at);
+}
+
+/** 本地时间次日 09:30 完成，用于检查“明天 HH:mm”格式与剩余/完成并排。 */
+function tomorrowState(at = Date.now()) {
+  const state = printingState(at);
+  const target = new Date(at);
+  target.setDate(target.getDate() + 1);
+  target.setHours(9, 30, 0, 0);
+  state.remainingMinutes = Math.max(1, Math.ceil((target.getTime() - at) / 60000));
+  state.progressPercent = 58;
+  state.layerNum = 51;
+  return markFreshness(state, at);
 }
 
 function faultState(at = Date.now()) {
@@ -157,6 +178,8 @@ function disconnectedAmsState(at = Date.now()) {
 const SAMPLE_META = [
   { id: "printing", label: "正常打印（含长任务名）" },
   { id: "idle", label: "空闲" },
+  { id: "paused", label: "暂停（保留时长，不推算完成）" },
+  { id: "eta-tomorrow", label: "打印中 · 次日完成" },
   { id: "offline", label: "旧数据 / 离线" },
   { id: "fault", label: "故障" },
   { id: "signed-out", label: "未登录" },
@@ -172,6 +195,8 @@ const SAMPLE_META = [
 const SAMPLES = {
   printing: { input: (now) => ({ state: printingState(now), link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "测试设备 X1", model: "X1 Carbon" }) },
   idle: { input: (now) => ({ state: idleState(now), link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "测试设备 X1", model: "X1 Carbon" }) },
+  paused: { input: (now) => ({ state: pausedState(now), link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "测试设备 X1", model: "X1 Carbon" }) },
+  "eta-tomorrow": { input: (now) => ({ state: tomorrowState(now), link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "测试设备 X1", model: "X1 Carbon" }) },
   offline: { input: (now) => ({ state: offlineState(now - 300_000, now), link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "测试设备 X1", model: "X1 Carbon" }) },
   fault: { input: (now) => ({ state: faultState(now), link: { state: "connected" }, signedIn: true, hasPrinter: true, printerName: "测试设备 X1", model: "X1 Carbon" }) },
   "signed-out": { input: () => ({ state: null, link: { state: "connected" }, signedIn: false, authExpired: false, hasPrinter: false, printerName: "打印机", model: null }) },

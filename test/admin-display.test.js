@@ -126,10 +126,12 @@ test("编辑器初始化：默认草稿、样例回退、预览标识与模块�
   assert.ok(drawn.includes("当前任务"));
   assert.ok(drawn.includes("打印中"));
   const enabledTitles = node("display-enabled-list").children.map((item) => item.children.find((child) => child.className === "display-module-info").children[0].textContent);
-  assert.deepEqual(enabledTitles, ["任务名", "打印状态", "层数", "进度", "预计剩余", "喷嘴温度", "热床温度", "风扇", "AMS · 0", "最近设备上报", "故障详情"]);
+  assert.deepEqual(enabledTitles, ["任务与状态", "层数与进度", "预计剩余与完成", "温度", "风扇", "AMS · 0", "最近设备上报", "故障详情"]);
   assert.equal(node("display-hidden-list").children[0].className, "display-list-empty");
   // 默认选中任务名，可编辑标签别名与前缀/后缀，并显示默认占位。
-  assert.equal(node("display-selected-name").textContent, "任务名");
+  assert.equal(node("display-selected-name").textContent, "任务与状态");
+  assert.equal(node("display-option-showTask").checked, true);
+  assert.equal(node("display-option-showStatus").checked, true);
   assert.equal(node("display-text-label").placeholder, "默认：当前任务");
   assert.equal(node("display-text-label").maxLength, 16);
   assert.equal(node("display-text-prefix").maxLength, 8);
@@ -158,13 +160,13 @@ test("有可用真实数据时预览切换到真实状态并直接使用生产�
 test("修改标签后保存携带基准版本，成功后采用服务端新修订号并变回已保存", async () => {
   const { editor, node, calls } = makeHarness({ handler: (_action, payload) => ({ status: "success", display: { ...payload.display, revision: 1 } }) });
   editor.onStatus(status(createDefaultDisplay()));
-  const task = editor.draft.modules.find((m) => m.id === "task");
-  task.label = "作业";
+  const job = editor.draft.modules.find((m) => m.id === "job");
+  job.label = "作业";
   // 直接通过输入框事件触发修改与预览。
   const input = node("display-text-label");
   input.value = "作业";
   input.dispatch("input");
-  assert.equal(editor.draft.modules.find((m) => m.id === "task").label, "作业");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").label, "作业");
   assert.equal(editor.hasUnsaved(), true);
   assert.equal(node("display-dirty-badge").textContent, "有未保存修改");
   assert.equal(node("display-save-btn").disabled, false);
@@ -175,7 +177,7 @@ test("修改标签后保存携带基准版本，成功后采用服务端新修�
   assert.equal(calls.length, 1);
   assert.equal(calls[0].action, "saveDisplay");
   assert.equal(calls[0].payload.baseRevision, 0);
-  assert.equal(calls[0].payload.display.modules.find((m) => m.id === "task").label, "作业");
+  assert.equal(calls[0].payload.display.modules.find((m) => m.id === "job").label, "作业");
   assert.equal("overwrite" in calls[0].payload, false);
   assert.equal(editor.saved.revision, 1);
   assert.equal(editor.draft.revision, 1);
@@ -210,20 +212,20 @@ test("超容量或非法文字只提示问题并禁用保存，不发请求也�
 test("保存冲突保留草稿并提示；可载入最新布局或确认用草稿覆盖", async () => {
   const latest = cloneDisplay(createDefaultDisplay());
   latest.revision = 2;
-  latest.modules.find((m) => m.id === "task").label = "别处最新";
+  latest.modules.find((m) => m.id === "job").label = "别处最新";
   let nextResult;
   const { editor, node, calls } = makeHarness({ handler: () => nextResult });
   const initial = cloneDisplay(createDefaultDisplay());
   initial.revision = 1;
   editor.onStatus(status(initial));
-  editor.draft.modules.find((m) => m.id === "task").label = "我的草稿";
+  editor.draft.modules.find((m) => m.id === "job").label = "我的草稿";
   nextResult = { status: "conflict", display: latest };
   const conflict = await editor.saveDraft();
   assert.equal(conflict.status, "conflict");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].payload.baseRevision, 1);
   assert.equal(editor.saved.revision, 1);
-  assert.equal(editor.draft.modules.find((m) => m.id === "task").label, "我的草稿", "冲突保留草稿");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").label, "我的草稿", "冲突保留草稿");
   assert.ok(editor.conflict);
   assert.equal(node("display-conflict").hidden, false);
 
@@ -231,12 +233,12 @@ test("保存冲突保留草稿并提示；可载入最新布局或确认用草�
   editor.loadLatest();
   assert.equal(editor.saved.revision, 2);
   assert.equal(editor.draft.revision, 2);
-  assert.equal(editor.draft.modules.find((m) => m.id === "task").label, "别处最新");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").label, "别处最新");
   assert.equal(editor.conflict, null);
   assert.equal(node("display-conflict").hidden, true);
 
   // 再次冲突后确认覆盖：请求显式 overwrite 并采用新的修订号。
-  editor.draft.modules.find((m) => m.id === "task").label = "覆盖版";
+  editor.draft.modules.find((m) => m.id === "job").label = "覆盖版";
   nextResult = { status: "conflict", display: latest };
   await editor.saveDraft();
   assert.ok(editor.conflict);
@@ -246,28 +248,28 @@ test("保存冲突保留草稿并提示；可载入最新布局或确认用草�
   assert.equal(calls.length, 3);
   assert.equal(calls[2].payload.overwrite, true);
   assert.equal(editor.saved.revision, 3);
-  assert.equal(editor.saved.modules.find((m) => m.id === "task").label, "覆盖版");
+  assert.equal(editor.saved.modules.find((m) => m.id === "job").label, "覆盖版");
   assert.equal(editor.conflict, null);
 });
 
 test("恢复默认只替换草稿并提示保存后才生效；放弃修改回到最新已保存布局", () => {
   const remote = cloneDisplay(createDefaultDisplay());
   remote.revision = 5;
-  remote.modules.find((m) => m.id === "task").label = "已保存自定义";
+  remote.modules.find((m) => m.id === "job").label = "已保存自定义";
   const { editor, node } = makeHarness();
   editor.onStatus(status(remote));
   assert.equal(editor.hasUnsaved(), false);
-  editor.draft.modules.find((m) => m.id === "task").label = "临时修改";
+  editor.draft.modules.find((m) => m.id === "job").label = "临时修改";
   assert.equal(editor.hasUnsaved(), true);
   editor.resetDefault();
   assert.equal(editor.hasUnsaved(), true, "默认模板进入草稿后仍待保存");
-  assert.equal(editor.saved.modules.find((m) => m.id === "task").label, "已保存自定义", "恢复默认不立即覆盖已保存布局");
-  assert.equal(editor.draft.modules.find((m) => m.id === "task").label, "");
+  assert.equal(editor.saved.modules.find((m) => m.id === "job").label, "已保存自定义", "恢复默认不立即覆盖已保存布局");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").label, "");
   assert.equal(editor.draft.revision, 5);
   assert.match(node("display-message").textContent, /保存并应用/);
   editor.discardDraft();
   assert.equal(editor.hasUnsaved(), false);
-  assert.equal(editor.draft.modules.find((m) => m.id === "task").label, "已保存自定义");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").label, "已保存自定义");
 });
 
 test("后台轮询在他处更新时：草稿未修改直接采用，有未保存修改则保留草稿并提示", () => {
@@ -276,18 +278,18 @@ test("后台轮询在他处更新时：草稿未修改直接采用，有未保�
   editor.onStatus(status(base));
   const remote = cloneDisplay(base);
   remote.revision = 2;
-  remote.modules.find((m) => m.id === "progress").enabled = false;
+  remote.modules.find((m) => m.id === "print").enabled = false;
   editor.onStatus(status(remote));
   assert.equal(editor.saved.revision, 2, "未修改草稿时跟随最新已保存布局");
-  assert.equal(editor.draft.modules.find((m) => m.id === "progress").enabled, false);
+  assert.equal(editor.draft.modules.find((m) => m.id === "print").enabled, false);
 
-  editor.draft.modules.find((m) => m.id === "task").label = "本地草稿";
+  editor.draft.modules.find((m) => m.id === "job").label = "本地草稿";
   const remote3 = cloneDisplay(remote);
   remote3.revision = 3;
-  remote3.modules.find((m) => m.id === "task").label = "别处更新";
+  remote3.modules.find((m) => m.id === "job").label = "别处更新";
   editor.onStatus(status(remote3));
   assert.equal(editor.saved.revision, 2, "有草稿时不自动覆盖");
-  assert.equal(editor.draft.modules.find((m) => m.id === "task").label, "本地草稿");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").label, "本地草稿");
   assert.equal(node("display-remote-hint").hidden, false);
   assert.match(node("display-remote-hint").textContent, /其他地方/);
 });
@@ -324,25 +326,25 @@ test("模块列表只保留拖动与眼睛开关；同一手柄支持方向键�
   const { editor, node } = makeHarness();
   editor.onStatus(status(createDefaultDisplay()));
   const titleOrder = () => node("display-enabled-list").children.map((item) => item.children.find((child) => child.className === "display-module-info").children[0].textContent);
-  const taskRow = moduleRow(node, "task");
-  assert.equal(taskRow.draggable, true);
-  const actions = taskRow.children.find((child) => child.className === "display-module-actions");
+  const jobRow = moduleRow(node, "job");
+  assert.equal(jobRow.draggable, true);
+  const actions = jobRow.children.find((child) => child.className === "display-module-actions");
   assert.deepEqual(actions.children.map((button) => button.className), ["display-icon-btn display-toggle-btn"], "不再重复提供上下箭头按钮");
-  assert.equal(actions.children[0].attributes["aria-label"], "隐藏 任务名");
-  const handle = taskRow.children.find((child) => child.id === "display-drag-handle-task");
+  assert.equal(actions.children[0].attributes["aria-label"], "隐藏 任务与状态");
+  const handle = jobRow.children.find((child) => child.id === "display-drag-handle-job");
   assert.ok(handle, "可移动模块有键盘可达的拖动手柄");
   assert.match(handle.attributes["aria-label"], /上下方向键|上、下方向键/);
   handle.dispatch("keydown", { key: "ArrowDown" });
-  assert.deepEqual(titleOrder().slice(0, 3), ["打印状态", "任务名", "层数"]);
-  assert.equal(node("display-drag-handle-task").focused, true, "移动后焦点留在同一模块手柄");
+  assert.deepEqual(titleOrder().slice(0, 3), ["层数与进度", "任务与状态", "预计剩余与完成"]);
+  assert.equal(node("display-drag-handle-job").focused, true, "移动后焦点留在同一模块手柄");
   assert.equal(editor.hasUnsaved(), true);
-  // 原生拖动仍可直接把任务拖到进度之前。
-  const nextTaskRow = moduleRow(node, "task");
-  const progressRow = moduleRow(node, "progress");
-  nextTaskRow.dispatch("dragstart", {});
-  progressRow.dispatch("dragover", {});
-  progressRow.dispatch("drop", {});
-  assert.deepEqual(titleOrder().slice(0, 4), ["打印状态", "层数", "任务名", "进度"]);
+  // 原生拖动移到温度之前：任务与状态落到预计剩余与完成之后。
+  const nextJobRow = moduleRow(node, "job");
+  const temperatureRow = moduleRow(node, "temperature");
+  nextJobRow.dispatch("dragstart", {});
+  temperatureRow.dispatch("dragover", {});
+  temperatureRow.dispatch("drop", {});
+  assert.deepEqual(titleOrder().slice(0, 4), ["层数与进度", "预计剩余与完成", "任务与状态", "温度"]);
 });
 
 test("预览默认适应整条；放大后主视口可拖动，全览条可点击与拖动定位", () => {
@@ -413,34 +415,93 @@ test("放大后点击不同模块时主预览定位到该模块，隐藏与未�
   editor.onStatus(status(createDefaultDisplay()));
   assert.equal(editor.previewZoom, "fit");
   node("display-zoom-150").dispatch("click");
-  moduleInfo(node, "progress").dispatch("click");
-  assert.equal(node("display-selected-name").textContent, "进度");
-  assert.ok(viewport.scrollLeft > 0, "选中靠后的进度模块后视口跟到其所在位置");
-  assert.equal(node("display-text-prefix").maxLength, 8, "进度模块只展示其支持的前后缀，没有标签别名");
+  moduleInfo(node, "print").dispatch("click");
+  assert.equal(node("display-selected-name").textContent, "层数与进度");
+  assert.ok(viewport.scrollLeft > 0, "选中靠后的层数进度模块后视口跟到其所在位置");
+  const settingsNodes = descendants(node("display-module-settings"));
+  assert.equal(settingsNodes.find((item) => item.id === "display-text-label"), undefined, "层数进度不展示无关的标签别名字段");
+  assert.equal(node("display-text-layerPrefix").maxLength, 8, "层数模块保留自己的前缀字段");
+  assert.equal(node("display-text-progressSuffix").maxLength, 8, "进度模块保留自己的后缀字段");
 
   // 隐藏当前模块：草稿仍待保存，选择移到下一个已显示模块，并出现在未显示分组。
-  const toggle = moduleRow(node, "progress").children.find((child) => child.className === "display-module-actions").children[0];
+  const toggle = moduleRow(node, "print").children.find((child) => child.className === "display-module-actions").children[0];
   toggle.dispatch("click");
-  assert.equal(editor.draft.modules.find((m) => m.id === "progress").enabled, false);
-  assert.equal(node("display-enabled-count").textContent, "10");
+  assert.equal(editor.draft.modules.find((m) => m.id === "print").enabled, false);
+  assert.equal(node("display-enabled-count").textContent, "7");
   assert.equal(node("display-hidden-count").textContent, "1");
-  assert.equal(node("display-selected-name").textContent, "预计剩余");
+  assert.equal(node("display-selected-name").textContent, "预计剩余与完成");
   assert.equal(node("display-hidden-list").hidden, true);
 
   node("display-group-hidden").dispatch("click");
   assert.equal(editor.activeGroup, "hidden");
   assert.equal(node("display-hidden-list").hidden, false);
   assert.equal(node("display-enabled-list").hidden, true);
-  assert.equal(node("display-selected-name").textContent, "进度", "切到未显示分组后自动选中该组模块");
-  const hiddenRow = node("display-hidden-list").children.find((item) => item.dataset.moduleId === "progress");
+  assert.equal(node("display-selected-name").textContent, "层数与进度", "切到未显示分组后自动选中该组模块");
+  const hiddenRow = node("display-hidden-list").children.find((item) => item.dataset.moduleId === "print");
   assert.ok(hiddenRow);
   assert.equal(hiddenRow.draggable, undefined, "未显示模块不参与轨道拖动");
   const show = hiddenRow.children.find((child) => child.className === "display-module-actions").children[0];
-  assert.equal(show.attributes["aria-label"], "显示 进度");
+  assert.equal(show.attributes["aria-label"], "显示 层数与进度");
   show.dispatch("click");
   assert.equal(editor.activeGroup, "enabled");
   assert.equal(node("display-enabled-list").hidden, false);
   assert.equal(node("display-hidden-list").hidden, true);
-  assert.equal(node("display-selected-name").textContent, "进度");
+  assert.equal(node("display-selected-name").textContent, "层数与进度");
   assert.equal(node("display-hidden-count").textContent, "0");
+});
+
+test("所有复合模块在检查器中暴露对应显示选项，切换即校验并实时更新", () => {
+  const { editor, node } = makeHarness();
+  editor.onStatus(status(createDefaultDisplay()));
+  const expected = {
+    job: ["showTask", "showStatus"],
+    print: ["showLayers", "showProgress", "showBar"],
+    remaining: ["showRemaining", "showEta"],
+    temperature: ["showNozzle", "showBed", "showChamber", "showTargets"],
+    fans: ["showPart", "showHeatbreak", "showAuxiliary", "showChamber"],
+    "ams:0": ["showMaterial", "showRemaining"],
+    updated: ["showFault", "showSeconds"],
+    fault: ["takeHistorical"],
+  };
+  for (const [id, fields] of Object.entries(expected)) {
+    moduleInfo(node, id).dispatch("click");
+    for (const field of fields) assert.equal(node(`display-option-${field}`).checked, true, `${id} 默认开启 ${field}`);
+  }
+  // 任务与状态：关闭任务只留状态仍有效；再关闭状态则拒绝保存并指出该模块。
+  moduleInfo(node, "job").dispatch("click");
+  const showTask = node("display-option-showTask");
+  showTask.checked = false; showTask.dispatch("change");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").showTask, false);
+  assert.equal(editor.hasUnsaved(), true);
+  assert.equal(node("display-save-btn").disabled, false);
+  const showStatus = node("display-option-showStatus");
+  showStatus.checked = false; showStatus.dispatch("change");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").showStatus, false);
+  assert.equal(node("display-dirty-badge").textContent, "配置有误");
+  assert.equal(node("display-save-btn").disabled, true);
+  assert.ok(node("display-issues").children.some((item) => /任务与状态至少保留一项显示内容/.test(item.textContent)));
+  const restoreStatus = node("display-option-showStatus");
+  restoreStatus.checked = true; restoreStatus.dispatch("change");
+  assert.equal(editor.draft.modules.find((m) => m.id === "job").showStatus, true);
+  assert.equal(node("display-save-btn").disabled, false, "恢复一项内容后错误消失且可保存");
+
+  // 温度：关闭腔温只影响内容选项，不篡改档位；关闭目标后别名占位随内容改变。
+  moduleInfo(node, "temperature").dispatch("click");
+  const chamber = node("display-option-showChamber");
+  chamber.checked = false; chamber.dispatch("change");
+  assert.equal(editor.draft.modules.find((m) => m.id === "temperature").showChamber, false);
+  assert.equal(node("display-text-nozzleLabel").maxLength, 16);
+  assert.equal(node("display-text-bedLabel").placeholder, "默认：热床 / 目标");
+  const targets = node("display-option-showTargets");
+  targets.checked = false; targets.dispatch("change");
+  assert.equal(editor.draft.modules.find((m) => m.id === "temperature").showTargets, false);
+  assert.equal(node("display-text-nozzleLabel").placeholder, "默认：喷嘴");
+  assert.equal(node("display-text-bedLabel").placeholder, "默认：热床");
+
+  // AMS：材质与余量开关独立，且不会改写不可变的身份字段。
+  moduleInfo(node, "ams:0").dispatch("click");
+  const material = node("display-option-showMaterial");
+  material.checked = false; material.dispatch("change");
+  assert.deepEqual([editor.draft.modules.find((m) => m.id === "ams:0").showMaterial, editor.draft.modules.find((m) => m.id === "ams:0").showRemaining], [false, true]);
+  assert.deepEqual(validateDisplayConfig(editor.draft), editor.draft);
 });

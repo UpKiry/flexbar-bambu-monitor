@@ -10,7 +10,8 @@ const {
   SIZES,
   SIZE_LABELS,
   TEXT_LIMITS,
-  TEXT_RULES,
+  TEXT_FIELDS,
+  MODULE_OPTIONS,
   MODULE_SPECS,
   REGULAR_TYPES,
   RAIL_TYPES,
@@ -32,13 +33,7 @@ const ICONS = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></svg>',
 };
 
-const DEFAULT_LABELS = {
-  task: "当前任务",
-  remaining: "预计剩余",
-  nozzle: "喷嘴 / 目标",
-  bed: "热床 / 目标",
-  updated: "最近设备上报",
-};
+
 
 function createDisplayEditor({ document: documentRef, getState, api, renderer, loadStatus }) {
   const doc = documentRef;
@@ -146,8 +141,10 @@ function createDisplayEditor({ document: documentRef, getState, api, renderer, l
       return actual ? `${base} · 当前检测到 ${actual.label}` : `${base} · 当前未检测到该单元`;
     }
     const custom = [];
-    if ((mod.label || "").trim()) custom.push(`标题「${mod.label.trim()}」`);
-    if ((mod.prefix || "").trim() || (mod.suffix || "").trim()) custom.push("含自定义前后缀");
+    const options = Object.keys(MODULE_OPTIONS[mod.type] || {});
+    if (options.some((field) => mod[field] === false)) custom.push("已自定义显示");
+    const textFields = Object.keys(TEXT_FIELDS[mod.type] || {});
+    if (textFields.some((field) => (mod[field] || "").trim())) custom.push("含自定义文字");
     return custom.length ? `${base} · ${custom.join(" · ")}` : base;
   }
 
@@ -570,33 +567,63 @@ function createDisplayEditor({ document: documentRef, getState, api, renderer, l
       return;
     }
     setText("display-selected-name", moduleTitle(mod, detected));
-    if (mod.type === "fault") {
-      container.appendChild(create("p", "display-placeholder-hint", "故障详情启用后，仅在存在原始故障记录或新鲜失败状态时临时接管可选区域；关闭后仍会保留不可关闭的紧凑故障警告。"));
-      return;
+
+    if (mod.type !== "fault") {
+      const sizeField = create("fieldset", "display-size-field");
+      sizeField.id = "display-size-setting";
+      sizeField.appendChild(create("legend", "", "宽度档位"));
+      const sizeOptions = create("div", "display-size-options");
+      for (const size of SIZES) {
+        const option = create("button", "display-size-option");
+        option.type = "button";
+        option.dataset.size = size;
+        option.setAttribute("aria-pressed", String(mod.size === size));
+        option.appendChild(create("span", `display-size-glyph is-${size}`));
+        option.appendChild(create("span", "display-size-label", SIZE_LABELS[size]));
+        on(option, "click", () => {
+          if (draft.modules.find((entry) => entry.id === mod.id)?.size === size) return;
+          draft = ops.setModuleSize(draft, mod.id, size);
+          serverIssues = [];
+          showEditorMessage("", "");
+          afterChange();
+        });
+        sizeOptions.appendChild(option);
+      }
+      sizeField.appendChild(sizeOptions);
+      container.appendChild(sizeField);
     }
 
-    const sizeField = create("fieldset", "display-size-field");
-    sizeField.id = "display-size-setting";
-    sizeField.appendChild(create("legend", "", "宽度档位"));
-    const sizeOptions = create("div", "display-size-options");
-    for (const size of SIZES) {
-      const option = create("button", "display-size-option");
-      option.type = "button";
-      option.dataset.size = size;
-      option.setAttribute("aria-pressed", String(mod.size === size));
-      option.appendChild(create("span", `display-size-glyph is-${size}`));
-      option.appendChild(create("span", "display-size-label", SIZE_LABELS[size]));
-      on(option, "click", () => {
-        if (draft.modules.find((entry) => entry.id === mod.id)?.size === size) return;
-        draft = ops.setModuleSize(draft, mod.id, size);
-        serverIssues = [];
-        showEditorMessage("", "");
-        afterChange();
-      });
-      sizeOptions.appendChild(option);
+    const optionDefs = MODULE_OPTIONS[mod.type] || {};
+    const optionFields = Object.keys(optionDefs);
+    if (optionFields.length) {
+      const optionsSection = create("div", "display-options-section");
+      optionsSection.appendChild(create("h4", "display-section-title", "显示内容"));
+      const optionList = create("div", "display-option-list");
+      for (const field of optionFields) {
+        const optionRow = create("label", "display-option-row");
+        optionRow.setAttribute("for", `display-option-${field}`);
+        const checkbox = create("input", "display-option-check");
+        checkbox.id = `display-option-${field}`;
+        checkbox.type = "checkbox";
+        checkbox.checked = mod[field] !== false;
+        on(checkbox, "change", () => {
+          draft = ops.setModuleOption(draft, mod.id, field, Boolean(checkbox.checked));
+          serverIssues = [];
+          showEditorMessage("", "");
+          afterChange();
+        });
+        optionRow.appendChild(checkbox);
+        optionRow.appendChild(create("span", "display-option-label", optionDefs[field].label));
+        optionList.appendChild(optionRow);
+      }
+      optionsSection.appendChild(optionList);
+      container.appendChild(optionsSection);
     }
-    sizeField.appendChild(sizeOptions);
-    container.appendChild(sizeField);
+
+    if (mod.type === "fault") {
+      container.appendChild(create("p", "display-placeholder-hint", "故障详情仅在原始故障或新鲜失败时按需接管；关闭后仍会保留活跃故障的紧凑警告。"));
+      return;
+    }
 
     if (mod.type === "ams") {
       const section = create("div", "display-ams-section");
@@ -646,35 +673,37 @@ function createDisplayEditor({ document: documentRef, getState, api, renderer, l
         afterChange();
       });
       container.appendChild(remove);
-      container.appendChild(create("p", "display-settings-hint", "真实型号、槽位、材质与余量按实际上报显示。"));
+      container.appendChild(create("p", "display-settings-hint", "真实型号、槽位与空槽规则不可改写；Lite 始终不显示余量。"));
       return;
     }
 
-    const rules = TEXT_RULES[mod.type] || {};
-    const fields = ["label", "prefix", "suffix"].filter((field) => rules[field]);
+    const fieldDefs = TEXT_FIELDS[mod.type] || {};
+    const fields = Object.keys(fieldDefs);
     if (!fields.length) {
       container.appendChild(create("p", "display-placeholder-hint", "该模块没有可自定义的文字；状态值、风扇与原始数据保持内置文案。"));
       return;
     }
     const row = create("div", "display-text-fields");
     for (const field of fields) {
+      const definition = fieldDefs[field];
+      const limit = TEXT_LIMITS[definition.kind];
       const wrap = create("div", "field display-text-field");
-      const title = field === "label" ? "标签别名" : field === "prefix" ? "前缀" : "后缀";
       const labelRow = create("div", "display-field-label");
-      const labelNode = create("label", "", title);
+      const labelNode = create("label", "", definition.title);
       const input = create("input", "");
       input.id = `display-text-${field}`;
       input.type = "text";
-      input.maxLength = TEXT_LIMITS[field];
+      input.maxLength = limit;
       input.value = mod[field] || "";
-      input.placeholder = field === "label"
-        ? `默认：${DEFAULT_LABELS[mod.type] || title}`
-        : field === "prefix" ? "显示在读数前方" : "显示在读数后方";
-      const count = create("span", "display-char-count", `${Array.from(input.value).length}/${TEXT_LIMITS[field]}`);
+      let placeholder = definition.placeholder;
+      if (mod.type === "temperature" && mod.showTargets === false && field === "nozzleLabel") placeholder = "默认：喷嘴";
+      if (mod.type === "temperature" && mod.showTargets === false && field === "bedLabel") placeholder = "默认：热床";
+      input.placeholder = placeholder;
+      const count = create("span", "display-char-count", `${Array.from(input.value).length}/${limit}`);
       labelNode.setAttribute("for", input.id);
       on(input, "input", () => {
         draft = ops.setModuleText(draft, mod.id, field, input.value);
-        count.textContent = `${Array.from(input.value || "").length}/${TEXT_LIMITS[field]}`;
+        count.textContent = `${Array.from(input.value || "").length}/${limit}`;
         serverIssues = [];
         afterInputChange();
       });
@@ -1031,4 +1060,4 @@ function createDisplayEditor({ document: documentRef, getState, api, renderer, l
   };
 }
 
-module.exports = { createDisplayEditor, DEFAULT_LABELS };
+module.exports = { createDisplayEditor };

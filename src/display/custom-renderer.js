@@ -2,7 +2,7 @@
  * 自定义 Flexbar 显示渲染：纯 Canvas 2D，不访问宿主、不读取协议。
  *
  * 布局只消费自定义布局配置与 dashboard-model 产出的逐字段 UI 模型。
- * 所有模块共用固定系统栏；正常内容按模块轨道分配，故障详情按需接管。
+ * v2 复合模块共享一个宽度，按各自的显示选项与设备能力自动选择内容。
  */
 const { FONT_FAMILY } = require("./fonts");
 const {
@@ -39,7 +39,7 @@ function legacyUi(model) {
   };
   const temperature = (value) => {
     const [current, target] = textOf(value).split(/\s*\/\s*/);
-    return { current: reading(current), target: reading(target) };
+    return { supported: true, current: reading(current), target: reading(target) };
   };
   const [layer, totalLayer] = textOf(model?.layers).split(/\s*\/\s*/);
   const precondition = /登录|选择.*打印机|选择.*设备|未选择|未绑定/.test(textOf(model?.connection, ""));
@@ -47,11 +47,13 @@ function legacyUi(model) {
     connection: model?.connection, title: precondition ? model?.connection : model?.printerName,
     precondition, tone: "muted", activity: reading(model?.activity), task: reading(model?.task),
     progress: { ...reading(model?.progress), value: null }, remaining: reading(model?.remaining),
+    eta: { text: "—", stale: false },
     layer: reading(layer), totalLayer: reading(totalLayer),
     nozzle: temperature(model?.nozzle), bed: temperature(model?.bed),
+    chamber: { supported: false, current: reading("—") },
     fans: [], slots: [], amsUnits: [], amsLabel: "AMS", updated: reading(model?.updated),
-    fault: reading(model?.faults), faultHasRaw: Boolean(model?.faults && model.faults !== "—"),
-    faultActive: false, urgent: false, feedback: null,
+    updatedShort: reading(model?.updated), fault: reading(model?.faults),
+    faultHasRaw: Boolean(model?.faults && model.faults !== "—"), faultActive: false, urgent: false, feedback: null,
   };
 }
 
@@ -111,10 +113,15 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
       const suffix = decor && item.text !== "—" ? trimmed(decor.suffix) : "";
       const decorated = item.text === "—" ? item.text : `${prefix}${item.text}${suffix}`;
       const measured = text(decorated, x, y, size, stale ? COLORS.stale : color, Math.max(0, maxWidth - badgeWidth));
-      if (stale) text("旧", x + measured + 4, y, 10, COLORS.amber, 13, 400);
+      if (stale) text("旧", x + measured + 4, y, Math.min(10, Math.max(8, size * 0.52)), COLORS.amber, 13, 400);
       return measured + badgeWidth;
     }
-    const label = (value, x, y, maxWidth) => text(value, x, y, 12, COLORS.secondary, maxWidth, 400);
+    function readingNatural(value, size) {
+      const item = asReading(value);
+      const stale = item.stale && item.text !== "—";
+      return measure(item.text, size) + (stale ? 17 : 0);
+    }
+    const label = (value, x, y, maxWidth, size = 12) => text(value, x, y, size, COLORS.secondary, maxWidth, 400);
     const divider = (x) => rect(x, 13, 1, 34, COLORS.divider);
     function dot(x, y, color) {
       ctx.beginPath();
@@ -125,7 +132,7 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
 
     rect(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, COLORS.background);
 
-    // ---------- 固定系统栏：身份与连接状态永远可见 ----------
+    // ---------- 固定系统栏：身份与连接状态永远可见，不绘制左侧装饰竖条 ----------
     const printerName = ui.precondition ? textOf(model?.printerName, "打印机")
       : textOf(ui.title, textOf(model?.printerName, "打印机"));
     text(printerName, 22, 18, 21, COLORS.foreground, 145, 600);
@@ -141,8 +148,10 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
       return;
     }
 
-    const faultEnabled = modules.get("fault")?.enabled === true;
+    const faultModule = modules.get("fault");
+    const faultEnabled = faultModule?.enabled === true;
     const feedback = ui.feedback && trimmed(ui.feedback.text) ? ui.feedback : null;
+    const historicalFault = ui.fault?.stale === true;
 
     function drawFeedback() {
       if (!feedback) return;
@@ -161,49 +170,66 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
     }
 
     function drawFaultPanel() {
-      const historical = ui.fault?.stale === true;
-      const faultColor = historical ? (ui.tone === "warning" ? COLORS.amber : COLORS.stale) : COLORS.red;
+      const faultColor = historicalFault ? (ui.tone === "warning" ? COLORS.amber : COLORS.stale) : COLORS.red;
       const x = 194; const y = 5; const w = DISPLAY_WIDTH - x - 10; const h = 50;
-      rect(x, y, w, h, historical ? COLORS.divider : COLORS.alertBackground);
+      rect(x, y, w, h, historicalFault ? COLORS.divider : COLORS.alertBackground);
       rect(x, y, 3, h, faultColor);
-      const heading = historical ? "历史故障 · 原始信息"
+      const heading = historicalFault ? "历史故障 · 原始信息"
         : ui.faultHasRaw ? "设备报告故障 · 原始信息" : "设备报告打印失败";
       text(heading, x + 17, y + 11, 12, faultColor, w - 34, 600);
       reading(ui.fault, x + 17, y + 34, 20, w - 34, faultColor);
     }
 
     // ---------- 可选模块渲染 ----------
-    function drawTask(x, w, mod) {
-      const inner = x + 12;
-      label(trimmed(mod.label) || "当前任务", inner, 15, w - 24);
-      reading(ui.task, inner, 39, 18, w - 24, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
-    }
 
-    function drawActivity(x, w) {
-      reading(ui.activity, x + 12, 31, 18, w - 24, accent);
-    }
-
-    function drawLayers(x, w, mod) {
+    /** 任务 + 打印状态：状态占标题行并保持语义色，任务名仍是主读数。 */
+    function drawJob(x, w, mod) {
       const inner = x + 12;
       const right = x + w - 10;
+      const content = Math.max(0, right - inner);
+      const showTask = mod.showTask !== false;
+      const showStatus = mod.showStatus !== false;
+      const labelText = trimmed(mod.label) || "当前任务";
+      if (showTask && showStatus) {
+        const status = asReading(ui.activity);
+        const labelMax = Math.min(Math.floor(content * 0.45), Math.max(0, content - readingNatural(status, 12) - 6));
+        const used = labelText ? text(labelText, inner, 15, 12, COLORS.secondary, labelMax, 400) : 0;
+        const cursor = inner + used + (used > 0 ? 6 : 0);
+        reading(status, cursor, 15, 12, Math.max(0, right - cursor), accent);
+        reading(ui.task, inner, 39, 18, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
+        return;
+      }
+      if (showStatus) {
+        const custom = trimmed(mod.label);
+        if (custom) label(custom, inner, 15, content);
+        reading(ui.activity, inner, custom ? 39 : 32, 23, content, accent);
+        return;
+      }
+      label(labelText, inner, 15, content);
+      reading(ui.task, inner, 39, 18, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
+    }
+
+    function drawLayersInline(startX, areaWidth, mod) {
+      const inner = startX;
+      const right = startX + Math.max(0, areaWidth);
+      const content = Math.max(0, right - inner);
+      if (content <= 0) return;
       const compact = mod.size === "compact";
-      const prefix = trimmed(mod.prefix);
-      const suffix = trimmed(mod.suffix);
-      const curSize = compact ? 16 : 18;
+      const wide = mod.size === "wide";
+      const prefix = trimmed(mod.layerPrefix);
+      const suffix = trimmed(mod.layerSuffix);
+      const curSize = compact ? 16 : wide ? 20 : 18;
       const slashSize = compact ? 12 : 13;
       const unitSize = compact ? 11 : 12;
       const current = asReading(ui.layer);
       const total = asReading(ui.totalLayer);
       const curStale = current.stale && current.text !== "—";
       const totalStale = total.stale && total.text !== "—";
-      const curBadge = curStale ? 17 : 0;
-      const totalBadge = totalStale ? 17 : 0;
-      const curNatural = Math.min(right - inner, measure(current.text, curSize) + curBadge);
+      const curNatural = Math.min(content, measure(current.text, curSize) + (curStale ? 17 : 0));
       const slashW = measure("/", slashSize) + 6;
-      const totalNatural = Math.min(right - inner, measure(total.text, curSize) + totalBadge);
+      const totalNatural = Math.min(content, measure(total.text, curSize) + (totalStale ? 17 : 0));
       const unitW = measure("层", unitSize) + 4;
       const native = curNatural + slashW + totalNatural + unitW;
-      const content = right - inner;
       const extra = Math.max(0, content - native);
       let preBudget = 0; let sufBudget = 0;
       if (prefix || suffix) {
@@ -211,98 +237,238 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
         sufBudget = Math.floor(extra * (suffix ? (prefix ? 0.5 : 1) : 0));
       }
       let cursor = inner;
+      const decorSize = compact ? 11 : 12;
       if (preBudget > 0) {
-        const used = text(prefix, cursor, 33, 12, COLORS.secondary, preBudget, 400);
+        const used = text(prefix, cursor, 32, decorSize, COLORS.secondary, preBudget, 400);
         if (used > 0) cursor += used + 3;
       }
       const remainingAfterDecor = right - cursor - (sufBudget > 0 ? sufBudget + 3 : 0);
       const curMax = Math.max(0, Math.min(curNatural + extra, remainingAfterDecor - slashW - totalNatural - unitW));
-      let used = reading(ui.layer, cursor, 33, curSize, curMax, COLORS.foreground);
-      cursor += used;
+      cursor += reading(ui.layer, cursor, 33, curSize, curMax, COLORS.foreground);
       cursor += text("/", cursor + 2, 33, slashSize, COLORS.secondary, slashW - 2, 400);
       cursor += 3;
       const totalMax = Math.max(0, Math.min(totalNatural + extra, remainingAfterDecor - (cursor - inner) - unitW));
-      used = reading(ui.totalLayer, cursor, 33, curSize, totalMax, COLORS.foreground);
+      const used = reading(ui.totalLayer, cursor, 33, curSize, totalMax, COLORS.foreground);
       cursor += used + 2;
       cursor += text("层", cursor, 33, unitSize, COLORS.secondary, unitW - 2, 400);
-      if (sufBudget > 0) text(suffix, Math.min(cursor + 3, right - sufBudget), 33, 12, COLORS.secondary, sufBudget, 400);
+      if (sufBudget > 0) text(suffix, Math.min(cursor + 3, right - sufBudget), 33, decorSize, COLORS.secondary, sufBudget, 400);
     }
 
-    function drawProgress(x, w, mod) {
-      const inner = x + 12;
-      const content = w - 24;
+    function drawProgressValue(startX, areaWidth, mod, { large = false, barVisible = true } = {}) {
+      const x = startX;
+      const content = Math.max(0, areaWidth);
+      if (content <= 0) return;
       const progress = asReading(ui.progress);
       const numericText = progress.text === "—" ? "—"
         : progress.text.endsWith("%") ? progress.text.slice(0, -1).trim() : progress.text;
       const color = progress.stale ? COLORS.stale : COLORS.accent;
-      const prefix = numericText === "—" ? "" : trimmed(mod.prefix);
-      const suffix = numericText === "—" ? "" : trimmed(mod.suffix);
+      const prefix = numericText === "—" ? "" : trimmed(mod.progressPrefix);
+      const suffix = numericText === "—" ? "" : trimmed(mod.progressSuffix);
+      const wide = mod.size === "wide";
+      const compact = mod.size === "compact";
+      const numericSize = large ? 40 : wide ? 32 : compact ? 26 : 30;
+      const pctSize = large ? 17 : wide ? 17 : compact ? 13 : 15;
+      const prefixSize = large ? 13 : 12;
       const maxDecor = Math.floor(content * 0.25);
-      const preBudget = prefix ? Math.min(measure(prefix, 13), maxDecor) : 0;
-      const sufBudget = suffix ? Math.min(measure(suffix, 13), maxDecor) : 0;
+      const preBudget = prefix ? Math.min(measure(prefix, prefixSize), maxDecor) : 0;
+      const sufBudget = suffix ? Math.min(measure(suffix, prefixSize), maxDecor) : 0;
       const badgeWidth = progress.stale && numericText !== "—" ? 17 : 0;
-      const pctWidth = numericText === "—" ? 0 : measure("%", 17) + 3;
-      let cursor = inner;
+      const pctWidth = numericText === "—" ? 0 : measure("%", pctSize) + 3;
+      let cursor = x;
+      const numericY = large ? (barVisible ? 27 : 34) : (compact ? 31 : 29);
+      const pctY = large ? (barVisible ? 33 : 39) : 32;
+      const decorY = large ? (barVisible ? 33 : 38) : 32;
       if (preBudget > 0) {
-        const used = text(prefix, cursor, 32, 13, COLORS.secondary, preBudget);
-        if (used > 0) cursor += used + 4;
+        const used = text(prefix, cursor, decorY, prefixSize, COLORS.secondary, preBudget, 400);
+        if (used > 0) cursor += used + 3;
       }
-      const suffixReserve = sufBudget > 0 ? sufBudget + 4 : 0;
-      const numericArea = Math.max(0, content - (cursor - inner) - pctWidth - suffixReserve - badgeWidth);
-      const measured = text(numericText, cursor, 27, 40,
-        progress.stale ? COLORS.stale : COLORS.accent, numericArea, 600);
-      cursor += measured;
+      const suffixReserve = sufBudget > 0 ? sufBudget + 3 : 0;
+      const numericArea = Math.max(0, content - (cursor - x) - pctWidth - suffixReserve - badgeWidth);
+      cursor += text(numericText, cursor, numericY, numericSize, color, numericArea, 600);
       if (numericText !== "—") {
-        cursor += text("%", cursor + 2, 33, 17, COLORS.secondary, pctWidth - 2);
-        if (progress.stale) cursor += text("旧", cursor + 4, 33, 10, COLORS.amber, 13, 400) + 4;
+        cursor += text("%", cursor + 2, pctY, pctSize, COLORS.secondary, pctWidth - 2);
+        if (progress.stale) cursor += text("旧", cursor + 3, pctY, large ? 10 : 9, COLORS.amber, 13, 400) + 3;
       }
-      if (sufBudget > 0) text(suffix, Math.min(cursor + 4, inner + content - sufBudget), 32, 13, COLORS.secondary, sufBudget);
+      if (sufBudget > 0) text(suffix, Math.min(cursor + 3, x + content - sufBudget), decorY, prefixSize, COLORS.secondary, sufBudget, 400);
+    }
+
+    function drawProgressBar(inner, content, value) {
+      const progress = asReading(ui.progress);
       rect(inner, 52, content, 2, COLORS.divider);
-      const value = ui.progress?.value;
       if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100) {
         rect(inner, 52, content * value / 100, 2, progress.stale ? COLORS.stale : COLORS.accent);
       }
     }
 
-    function drawRemaining(x, w, mod) {
-      const inner = x + 12;
-      label(trimmed(mod.label) || "预计剩余", inner, 15, w - 24);
-      reading(ui.remaining, inner, 39, 26, w - 24, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
-    }
-
-    function drawTemperature(x, w, title, sensor) {
+    /** 层数 + 进度共用一个轨道模块与进度条；两个数字都可在设置中保留或隐藏。 */
+    function drawPrint(x, w, mod) {
       const inner = x + 12;
       const right = x + w - 10;
-      const content = right - inner;
-      label(title, inner, 15, content);
-      const current = asReading(sensor?.current);
-      const target = asReading(sensor?.target);
-      const curMax = Math.min(70, Math.max(28, Math.floor(content * 0.42)));
-      let cursor = inner;
-      cursor += reading(current, cursor, 38, 25, curMax, COLORS.foreground);
-      cursor += 4;
-      cursor += text("/", cursor, 38, 14, COLORS.secondary, 9);
-      cursor += 5;
-      const targetMax = Math.max(0, right - cursor);
-      const used = reading(target, cursor, 39, 16, targetMax, COLORS.foreground);
-      if (target.text !== "—") text("°", cursor + used + 1, 37, 14, COLORS.secondary, 10);
+      const content = Math.max(0, right - inner);
+      const showLayers = mod.showLayers !== false;
+      const showProgress = mod.showProgress !== false;
+      const showBar = mod.showBar !== false;
+      if (showLayers && showProgress) {
+        const compact = mod.size === "compact";
+        const wide = mod.size === "wide";
+        const progressWidth = Math.max(0, Math.round(content * (compact ? 0.46 : wide ? 0.42 : 0.44)));
+        const gap = compact ? 4 : 8;
+        const layerWidth = Math.max(0, content - progressWidth - gap);
+        drawLayersInline(inner, layerWidth, mod);
+        drawProgressValue(inner + layerWidth + gap, progressWidth, mod, { large: false, barVisible: showBar });
+      } else if (showLayers) {
+        drawLayersInline(inner, content, mod);
+      } else if (showProgress) {
+        drawProgressValue(inner, content, mod, { large: true, barVisible: showBar });
+      }
+      if (showBar) drawProgressBar(inner, content, ui.progress?.value);
     }
 
-    function drawFans(x, w) {
+    function drawRemaining(x, w, mod) {
       const inner = x + 12;
-      const content = w - 24;
-      const fans = Array.isArray(ui.fans) ? ui.fans.slice(0, 4) : [];
+      const right = x + w - 10;
+      const content = Math.max(0, right - inner);
+      const showRemaining = mod.showRemaining !== false;
+      const showEta = mod.showEta !== false;
+      const eta = asReading(ui.eta);
+      const hasEta = eta.text !== "—";
+      const compact = mod.size === "compact";
+      if (showRemaining && showEta) {
+        const labelText = trimmed(mod.label) || "预计剩余";
+        if (hasEta) {
+          const etaWidth = readingNatural(eta, 12);
+          const prefix = "预计 ";
+          const suffix = " 完成";
+          const fullWidth = measure(prefix, 12, 400) + etaWidth + measure(suffix, 12, 400);
+          if (!compact && fullWidth <= content) {
+            const labelMax = Math.max(0, content - fullWidth - 8);
+            const used = labelText ? text(labelText, inner, 15, 12, COLORS.secondary, labelMax, 400) : 0;
+            let cursor = inner + used + (used > 0 ? 6 : 0);
+            if (right - cursor < fullWidth) cursor = right - fullWidth;
+            cursor += text(prefix, cursor, 15, 12, COLORS.secondary, measure(prefix, 12, 400), 400);
+            cursor += reading(eta, cursor, 15, 12, etaWidth, COLORS.accent);
+            text(suffix, cursor, 15, 12, COLORS.secondary, measure(suffix, 12, 400), 400);
+          } else {
+            const etaOnlyWidth = Math.min(etaWidth, content);
+            const labelMax = Math.max(0, content - etaOnlyWidth - 6);
+            if (!compact && labelMax >= 24) text(labelText, inner, 15, 12, COLORS.secondary, labelMax, 400);
+            reading(eta, right - etaOnlyWidth, 15, 12, etaOnlyWidth, COLORS.accent);
+          }
+        } else if (!compact) {
+          text(labelText, inner, 15, 12, COLORS.secondary, content, 400);
+        } else {
+          // 紧凑档没有可用 ETA 时仍保留时长标签。
+          text(trimmed(mod.label) || "预计剩余", inner, 15, 12, COLORS.secondary, content, 400);
+        }
+        reading(ui.remaining, inner, 39, 26, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
+        return;
+      }
+      if (showRemaining) {
+        label(trimmed(mod.label) || "预计剩余", inner, 15, content);
+        reading(ui.remaining, inner, 39, 26, content, COLORS.foreground, { prefix: mod.prefix, suffix: mod.suffix });
+        return;
+      }
+      // 只保留完成时刻时让它成为主读数，不用时长的别名与前后缀。
+      label("预计完成", inner, 15, content);
+      let etaSize = 26;
+      if (hasEta) {
+        while (etaSize > 16 && readingNatural(eta, etaSize) > content) etaSize -= 2;
+      }
+      reading(ui.eta, inner, 39, etaSize, content, hasEta ? COLORS.accent : COLORS.secondary);
+    }
+
+    function drawTemperatureCell(cx, cw, item, { count, showTargets, size }) {
+      const compact = size === "compact";
+      const wide = size === "wide";
+      const title = item.title;
+      const cur = asReading(item.current);
+      const target = item.target ? asReading(item.target) : null;
+      const withTarget = showTargets && target !== null;
+      let curSize; let targetSize; let slashSize; let degreeSize; let labelSize;
+      if (count === 1) {
+        labelSize = 12; curSize = wide ? 30 : compact ? 26 : 28; targetSize = wide ? 18 : 17; degreeSize = 14; slashSize = 14;
+      } else if (count === 2) {
+        labelSize = 12; curSize = compact ? 22 : wide ? 26 : 25; targetSize = compact ? 13 : wide ? 16 : 16; degreeSize = 13; slashSize = compact ? 12 : 13;
+      } else {
+        labelSize = compact ? 10 : 11;
+        curSize = compact ? 18 : wide ? 25 : 23;
+        targetSize = compact ? 12 : wide ? 16 : 14;
+        degreeSize = compact ? 11 : 13;
+        slashSize = compact ? 10 : 12;
+      }
+      label(title, cx, 15, cw, labelSize);
+      if (!withTarget) {
+        const degreeW = cur.text !== "—" ? measure("°", degreeSize, 400) + 2 : 0;
+        const used = reading(cur, cx, count === 1 ? 37 : 39, curSize, Math.max(0, cw - degreeW), COLORS.foreground);
+        if (cur.text !== "—") text("°", cx + used + 1, 37, degreeSize, COLORS.secondary, degreeW, 400);
+        return;
+      }
+      const gap = count === 3 && compact ? 1 : 3;
+      const slashW = measure("/", slashSize, 400) + gap * 2;
+      const degreeW = target.text !== "—" ? measure("°", degreeSize, 400) + 1 : 0;
+      const curMax = Math.floor(cw * 0.54);
+      const y = count === 1 ? 38 : 39;
+      let cursor = cx;
+      cursor += reading(cur, cursor, y, curSize, curMax, COLORS.foreground);
+      cursor += text("/", cursor + gap, y - 1, slashSize, COLORS.secondary, slashW - gap, 400) + gap;
+      const targetMax = Math.max(0, cw - (cursor - cx) - degreeW);
+      const used = reading(target, cursor, y, targetSize, targetMax, COLORS.foreground);
+      if (degreeW > 0) text("°", cursor + used + 1, y - 1, degreeSize, COLORS.secondary, degreeW, 400);
+    }
+
+    /** 温度：按设备实际能力显示喷嘴 / 热床 / 腔温，配置开关只表达长期偏好。 */
+    function drawTemperature(x, w, mod) {
+      const inner = x + 12;
+      const right = x + w - 10;
+      const content = Math.max(0, right - inner);
+      const showTargets = mod.showTargets !== false;
+      const items = [];
+      if (mod.showNozzle !== false && ui.nozzle?.supported) {
+        items.push({
+          title: trimmed(mod.nozzleLabel) || (showTargets ? "喷嘴 / 目标" : "喷嘴"),
+          current: ui.nozzle.current, target: ui.nozzle.target,
+        });
+      }
+      if (mod.showBed !== false && ui.bed?.supported) {
+        items.push({
+          title: trimmed(mod.bedLabel) || (showTargets ? "热床 / 目标" : "热床"),
+          current: ui.bed.current, target: ui.bed.target,
+        });
+      }
+      if (mod.showChamber !== false && ui.chamber?.supported) {
+        items.push({ title: trimmed(mod.chamberLabel) || "腔温", current: ui.chamber.current, target: null });
+      }
+      if (!items.length) {
+        label("温度", inner, 15, content);
+        reading({ text: "—", stale: false }, inner, 39, 20, content, COLORS.secondary);
+        return;
+      }
+      const gap = items.length > 1 ? (mod.size === "compact" ? 8 : 10) : 0;
+      const cw = Math.max(0, (content - gap * (items.length - 1)) / items.length);
+      items.forEach((item, index) => {
+        const cx = Math.round(inner + index * (cw + gap));
+        drawTemperatureCell(cx, Math.floor(cw), item, { count: items.length, showTargets, size: mod.size });
+      });
+    }
+
+    /** 风扇：沿用生产能力清单，只绘制机型允许、实际上报且未在设置中关闭的通道。 */
+    function drawFans(x, w, mod) {
+      const inner = x + 12;
+      const content = Math.max(0, w - 24);
+      const optionByKey = { part: "showPart", heatbreak: "showHeatbreak", auxiliary: "showAuxiliary", chamber: "showChamber" };
+      const available = Array.isArray(ui.fans) ? ui.fans : [];
+      const fans = available.filter((fan) => mod[optionByKey[fan?.key]] !== false).slice(0, 4);
       if (!fans.length) {
         label("风扇", inner, 15, content);
-        reading(null, inner, 39, 20, content);
+        reading({ text: "—", stale: false }, inner, 39, 20, content, COLORS.secondary);
         return;
       }
       if (fans.length <= 2) {
         const step = Math.floor(content / fans.length);
         fans.forEach((fan, index) => {
           const fx = inner + index * step;
-          label(textOf(fan?.label, "风扇"), fx, 15, step - 6);
-          reading(fan?.value, fx, 39, 20, step - 6);
+          label(textOf(fan?.label, "风扇"), fx, 15, step - 6, 12);
+          reading(fan?.value, fx, 39, fans.length === 1 ? 22 : 20, step - 6);
         });
         return;
       }
@@ -317,9 +483,12 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
 
     function drawUpdated(x, w, mod) {
       const inner = x + 12;
-      label(trimmed(mod.label) || "最近设备上报", inner, 15, w - 24);
-      reading(ui.updated, inner, 34, 17, w - 24, COLORS.secondary, { prefix: mod.prefix, suffix: mod.suffix });
-      reading(ui.fault, inner, 53, 10, w - 24, ui.faultActive ? COLORS.red : COLORS.secondary);
+      const content = w - 24;
+      const showFault = mod.showFault !== false;
+      const updated = mod.showSeconds === false ? (ui.updatedShort || ui.updated) : ui.updated;
+      label(trimmed(mod.label) || "最近设备上报", inner, 15, content);
+      reading(updated, inner, showFault ? 34 : 39, showFault ? 17 : 18, content, COLORS.secondary, { prefix: mod.prefix, suffix: mod.suffix });
+      if (showFault) reading(ui.fault, inner, 53, 10, content, ui.faultActive ? COLORS.red : COLORS.secondary);
     }
 
     function drawAms(x, w, mod) {
@@ -341,6 +510,8 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
         text("暂无槽位数据", inner, 39, 17, COLORS.secondary, w - 24);
         return;
       }
+      const showMaterial = mod.showMaterial !== false;
+      const showRemaining = mod.showRemaining !== false;
       visible.forEach((slot, index) => {
         if (!slot || typeof slot !== "object") return;
         const sx = inner + index * 122;
@@ -363,9 +534,15 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
         text(`${textOf(slot.unitId, "?")}:${textOf(slot.id, "?")}`, sx + 12, 28, 10, COLORS.secondary, 53, 400);
         reading(exists.text === "—" ? { ...exists, text: "未知" } : exists, sx + 68, 28, 10, 46, COLORS.secondary);
         const remaining = asReading(slot.remaining);
-        const hasRemaining = remaining.text !== "—";
-        reading(slot.material, sx + 12, 47, 14, hasRemaining ? 54 : 102, COLORS.foreground);
-        if (hasRemaining) reading(remaining, sx + 68, 47, 12, 46, COLORS.foreground);
+        const hasRemaining = showRemaining && remaining.text !== "—";
+        if (showMaterial && hasRemaining) {
+          reading(slot.material, sx + 12, 47, 14, 54, COLORS.foreground);
+          reading(remaining, sx + 68, 47, 12, 46, COLORS.foreground);
+        } else if (showMaterial) {
+          reading(slot.material, sx + 12, 47, 14, 102, COLORS.foreground);
+        } else if (hasRemaining) {
+          reading(remaining, sx + 12, 47, 15, 102, COLORS.foreground);
+        }
       });
     }
 
@@ -382,16 +559,13 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
           ctx.clip();
         }
         switch (item.type) {
-          case "task": drawTask(x, w, mod); break;
-          case "activity": drawActivity(x, w); break;
-          case "layers": drawLayers(x, w, mod); break;
-          case "progress": drawProgress(x, w, mod); break;
+          case "job": drawJob(x, w, mod); break;
+          case "print": drawPrint(x, w, mod); break;
           case "remaining": drawRemaining(x, w, mod); break;
-          case "nozzle": drawTemperature(x, w, trimmed(mod.label) || "喷嘴 / 目标", ui.nozzle); break;
-          case "bed": drawTemperature(x, w, trimmed(mod.label) || "热床 / 目标", ui.bed); break;
-          case "fans": drawFans(x, w); break;
-          case "ams": drawAms(x, w, mod); break;
+          case "temperature": drawTemperature(x, w, mod); break;
+          case "fans": drawFans(x, w, mod); break;
           case "updated": drawUpdated(x, w, mod); break;
+          case "ams": drawAms(x, w, mod); break;
           default: break;
         }
       } finally {
@@ -399,7 +573,8 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
       }
     }
 
-    if (ui.urgent && faultEnabled) {
+    const takeover = faultEnabled && ui.urgent && (!historicalFault || faultModule?.takeHistorical !== false);
+    if (takeover) {
       drawFaultPanel();
     } else {
       for (const item of allocated) drawModule(item);

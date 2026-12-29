@@ -3076,6 +3076,91 @@ button.display-icon-btn:active:not(:disabled) {
   font-weight: 600;
 }
 
+.display-options-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--ctp-mantle);
+}
+
+.display-option-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px 10px;
+}
+
+.display-option-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.display-option-row:hover {
+  background: rgba(205, 214, 244, 0.07);
+  color: var(--text);
+}
+
+.display-settings input.display-option-check {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--ctp-crust);
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.display-settings input.display-option-check:hover:not(:disabled) {
+  border-color: var(--ctp-overlay2);
+}
+
+.display-settings input.display-option-check:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.display-settings input.display-option-check:checked::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 1px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--accent-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.display-settings input.display-option-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.display-option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .display-placeholder-hint {
   max-width: 62ch;
   margin: 0;

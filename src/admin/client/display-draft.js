@@ -3,6 +3,7 @@
  */
 const {
   TEXT_RULES,
+  MODULE_OPTIONS,
   SIZES,
   RAIL_TYPES,
   MAX_AMS_MODULES,
@@ -58,6 +59,15 @@ function setModuleText(config, id, field, value) {
   return next;
 }
 
+/** 只切换该模块类型已声明的布尔显示选项；保存时仍由完整 schema 校验至少保留一项内容。 */
+function setModuleOption(config, id, field, value) {
+  const next = cloneDisplay(config);
+  const entry = next.modules[moduleIndex(next, id)];
+  if (!entry || !Object.hasOwn(MODULE_OPTIONS[entry.type] || {}, field) || typeof value !== "boolean") return next;
+  entry[field] = value;
+  return next;
+}
+
 function normalizeDraftUnitId(value) {
   const text = String(value ?? "").trim();
   if (!/^\d{1,16}$/.test(text) || !Number.isSafeInteger(Number(text))) return null;
@@ -72,7 +82,10 @@ function addAmsModule(config, unitId, { enabled = true, size = "standard" } = {}
   if (amsCount >= MAX_AMS_MODULES) throw new Error(`AMS 模块最多 ${MAX_AMS_MODULES} 个`);
   const id = amsId(canonical);
   if (next.modules.some((item) => item.id === id)) throw new Error(`AMS 单元 ${canonical} 已添加`);
-  const entry = { id, type: "ams", unitId: canonical, enabled, size: SIZES.includes(size) ? size : "standard" };
+  const entry = {
+    id, type: "ams", unitId: canonical, enabled, size: SIZES.includes(size) ? size : "standard",
+    showMaterial: true, showRemaining: true,
+  };
   const faultIndex = moduleIndex(next, "fault");
   if (faultIndex >= 0) next.modules.splice(faultIndex, 0, entry);
   else next.modules.push(entry);
@@ -116,6 +129,7 @@ module.exports = {
   toggleModule,
   moveModule,
   setModuleSize,
+  setModuleOption,
   setModuleText,
   normalizeDraftUnitId,
   addAmsModule,

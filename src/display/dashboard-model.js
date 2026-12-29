@@ -7,6 +7,28 @@ const text = value => typeof value === 'string' && value.trim().length > 0;
 const code = value => number(value) || text(value);
 const nonzero = value => code(value) && !/^0+$/.test(String(value));
 
+function twoDigits(value) {
+  return String(value).padStart(2, "0");
+}
+
+/** 预计完成时刻使用本地时钟；相对当前日期只对今天/明天缩短显示，更远或跨年保留日期。 */
+function formatCompletionTime(etaMs, referenceNow) {
+  if (!Number.isFinite(etaMs) || Math.abs(etaMs) > 8640000000000000) return "—";
+  if (!Number.isFinite(referenceNow) || Math.abs(referenceNow) > 8640000000000000) return "—";
+  const eta = new Date(Math.round(etaMs / 60000) * 60000);
+  const reference = new Date(referenceNow);
+  const clock = `${twoDigits(eta.getHours())}:${twoDigits(eta.getMinutes())}`;
+  if (eta.getFullYear() !== reference.getFullYear()) {
+    return `${eta.getFullYear()}年${eta.getMonth() + 1}月${eta.getDate()}日 ${clock}`;
+  }
+  const etaDay = new Date(eta.getFullYear(), eta.getMonth(), eta.getDate()).getTime();
+  const referenceDay = new Date(reference.getFullYear(), reference.getMonth(), reference.getDate()).getTime();
+  const dayDelta = Math.round((etaDay - referenceDay) / 86400000);
+  if (dayDelta === 0) return clock;
+  if (dayDelta === 1) return `明天 ${clock}`;
+  return `${eta.getMonth() + 1}月${eta.getDate()}日 ${clock}`;
+}
+
 /** 仅构造绘制数据，不改写领域状态。fresh / markFresh 与 dashboard 兼容入口共用。 */
 function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey }) {
   const { state = {}, link, now, printerName, model, signedIn, hasPrinter, authExpired } = input;
@@ -24,6 +46,7 @@ function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey 
           : ({ connected: '云端已连接', connecting: '云端连接中', reconnecting: '云端重连中', failed: '云端断开', idle: '云端未连接' }[link?.state] || '状态未知');
   const capabilities = getPrinterCapabilities(model, state);
   const sensor = key => ({
+    supported: Boolean(capabilities.sensors[key]),
     current: reading(state[key]?.current, `${key}.current`, number, v => String(Math.round(v))),
     target: reading(state[key]?.target, `${key}.target`, number, v => String(Math.round(v))),
   });
@@ -71,9 +94,21 @@ function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey 
     : state.activity === 'failed' ? { text: '设备报告打印失败 · 无原始错误码', stale: !fresh('activity') }
       : { text: faultReports.length ? '无已报告故障' : '故障信息未知', stale: faultReports.some(key => !fresh(key)) };
   const firstUnit = state.ams?.units?.[0];
-  const time = number(state.lastReportAt) && Math.abs(state.lastReportAt) <= 8640000000000000
-    ? new Date(state.lastReportAt).toLocaleTimeString('zh-CN', { hour12: false }) : '—';
+  const reportDate = number(state.lastReportAt) && Math.abs(state.lastReportAt) <= 8640000000000000
+    ? new Date(state.lastReportAt) : null;
+  const time = reportDate ? reportDate.toLocaleTimeString('zh-CN', { hour12: false }) : '—';
+  const timeShort = reportDate ? reportDate.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' }) : '—';
   const progress = reading(state.progressPercent, 'progressPercent', percent, v => String(Math.round(v)));
+  const remainingValid = number(state.remainingMinutes) && state.remainingMinutes >= 0;
+  const reportValid = number(state.lastReportAt) && Math.abs(state.lastReportAt) <= 8640000000000000;
+  const etaText = state.activity === 'printing' && remainingValid && reportValid
+    ? formatCompletionTime(state.lastReportAt + Math.round(state.remainingMinutes) * 60_000, number(now) ? now : Date.now())
+    : '—';
+  const eta = { text: etaText, stale: etaText !== '—' && (!fresh('remainingMinutes') || !fresh(activityKey)) };
+  const chamber = {
+    supported: Boolean(capabilities.sensors.chamber),
+    current: reading(state.chamber?.current, 'chamber.current', number, v => String(Math.round(v))),
+  };
   return {
     tone: precondition ? 'muted' : freshFault ? 'critical' : display.tone,
     feedback: text(input.feedback?.text) ? { text: input.feedback.text, level: input.feedback.level } : null,
@@ -87,15 +122,17 @@ function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey 
       const minutes = Math.round(v);
       return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
     }),
+    eta,
     layer: reading(state.layerNum, 'layerNum', v => number(v) && v >= 0),
     totalLayer: reading(state.totalLayerNum, 'totalLayerNum', v => number(v) && v >= 0),
-    nozzle: sensor('nozzle'), bed: sensor('bed'),
+    nozzle: sensor('nozzle'), bed: sensor('bed'), chamber,
     fans: [ ['part', '部件', 'fanPart'], ['heatbreak', '热端', 'fanHeatbreak'], ['auxiliary', '辅助', 'fanAuxiliary'], ['chamber', '排风', 'fanChamber'] ]
       .filter(([, , capability]) => capabilities.sensors[capability])
-      .map(([key, label]) => ({ label, value: reading(state.fans?.[key], `fans.${key}`, percent, v => `${Math.round(v)}%`) })),
+      .map(([key, label]) => ({ key, label, value: reading(state.fans?.[key], `fans.${key}`, percent, v => `${Math.round(v)}%`) })),
     slots: allSlots.slice(0, 4), extraSlots: Math.max(0, allSlots.length - 4),
     amsLabel: firstUnit ? `${capabilities.ams[firstUnit.id]?.label || 'AMS'} · ${firstUnit.id}` : 'AMS',
     updated: { text: time, stale: Boolean(status) || link?.state !== 'connected' || state.reportStale === true },
+    updatedShort: { text: timeShort, stale: Boolean(status) || link?.state !== 'connected' || state.reportStale === true },
     fault,
     faultHasRaw: faults.length > 0,
     faultActive,

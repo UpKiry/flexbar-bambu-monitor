@@ -1224,13 +1224,13 @@ test("显示状态默认来自内置模板，保存自定义布局持久化到�
     assert.deepEqual(status.displayLayout, createDefaultDisplay(0));
 
     const draft = cloneDisplay(createDefaultDisplay());
-    draft.modules.find((m) => m.id === "activity").enabled = false;
-    draft.modules.find((m) => m.id === "task").label = "作业";
-    draft.modules.find((m) => m.id === "task").size = "wide";
+    draft.modules.find((m) => m.id === "print").enabled = false;
+    draft.modules.find((m) => m.id === "job").label = "作业";
+    draft.modules.find((m) => m.id === "job").size = "wide";
     const result = await runtime.actions.saveDisplay({ display: draft, baseRevision: 0 });
     assert.equal(result.status, "success");
     assert.equal(result.display.revision, 1);
-    assert.equal(result.display.modules.find((m) => m.id === "task").label, "作业");
+    assert.equal(result.display.modules.find((m) => m.id === "job").label, "作业");
     assert.equal(validateDisplayConfig(result.display).revision, 1);
     const persisted = host.savedConfigs.at(-1);
     assert.deepEqual({ region: persisted.region, printerId: persisted.printerId, printerName: persisted.printerName }, {
@@ -1275,23 +1275,23 @@ test("显示布局保存按修订号拒绝静默覆盖，显式覆盖会递增�
   await runtime.start();
   try {
     const first = cloneDisplay(createDefaultDisplay());
-    first.modules.find((m) => m.id === "task").label = "第一版";
+    first.modules.find((m) => m.id === "job").label = "第一版";
     const saved = await runtime.actions.saveDisplay({ display: first, baseRevision: 0 });
     assert.equal(saved.status, "success");
     assert.equal(host.savedConfigs.length, 1);
 
     const stale = cloneDisplay(createDefaultDisplay());
-    stale.modules.find((m) => m.id === "task").label = "旧草稿";
+    stale.modules.find((m) => m.id === "job").label = "旧草稿";
     const conflict = await runtime.actions.saveDisplay({ display: stale, baseRevision: 0 });
     assert.equal(conflict.status, "conflict");
     assert.equal(conflict.display.revision, 1);
-    assert.equal(conflict.display.modules.find((m) => m.id === "task").label, "第一版");
+    assert.equal(conflict.display.modules.find((m) => m.id === "job").label, "第一版");
     assert.equal(host.savedConfigs.length, 1, "冲突不得写入配置");
 
     const overwritten = await runtime.actions.saveDisplay({ display: stale, baseRevision: 0, overwrite: true });
     assert.equal(overwritten.status, "success");
     assert.equal(overwritten.display.revision, 2);
-    assert.equal(overwritten.display.modules.find((m) => m.id === "task").label, "旧草稿");
+    assert.equal(overwritten.display.modules.find((m) => m.id === "job").label, "旧草稿");
     assert.equal(host.savedConfigs.at(-1).display.revision, 2);
   } finally { await runtime.shutdown(); }
 });
@@ -1303,7 +1303,7 @@ test("切换账号区域或打印机时保留已保存的显示布局", async ()
   await runtime.start();
   try {
     const draft = cloneDisplay(createDefaultDisplay());
-    draft.modules.find((m) => m.id === "nozzle").label = "喷头 / 目标";
+    draft.modules.find((m) => m.id === "temperature").nozzleLabel = "喷头 / 目标";
     const saved = await runtime.actions.saveDisplay({ display: draft, baseRevision: 0 });
     assert.equal(saved.status, "success");
     const region = await runtime.actions.setRegion({ region: "china" });
@@ -1312,7 +1312,48 @@ test("切换账号区域或打印机时保留已保存的显示布局", async ()
     assert.deepEqual(host.savedConfigs.at(-1).display, saved.display);
     const printer = await runtime.actions.setPrinter({ printerId: "" });
     assert.equal(printer.status, "success");
-    assert.equal(host.savedConfigs.at(-1).display.modules.find((m) => m.id === "nozzle").label, "喷头 / 目标");
+    assert.equal(host.savedConfigs.at(-1).display.modules.find((m) => m.id === "temperature").nozzleLabel, "喷头 / 目标");
+  } finally { await runtime.shutdown(); }
+});
+
+test("宿主中已保存的 v1 布局在读取时迁移为 v2，保留档位、文字与旧显隐且不自动重写", async () => {
+  const legacy = {
+    version: 1, revision: 6, modules: [
+      { id: "task", type: "task", enabled: true, size: "standard", label: "作业", prefix: "", suffix: "" },
+      { id: "activity", type: "activity", enabled: false, size: "standard" },
+      { id: "layers", type: "layers", enabled: true, size: "standard", prefix: "第", suffix: "" },
+      { id: "progress", type: "progress", enabled: true, size: "standard", prefix: "", suffix: "成" },
+      { id: "remaining", type: "remaining", enabled: true, size: "standard", label: "还剩", prefix: "", suffix: "" },
+      { id: "nozzle", type: "nozzle", enabled: true, size: "standard", label: "喷头 / 目标" },
+      { id: "bed", type: "bed", enabled: true, size: "standard", label: "" },
+      { id: "fans", type: "fans", enabled: true, size: "standard" },
+      { id: "ams:0", type: "ams", unitId: "0", enabled: true, size: "compact" },
+      { id: "updated", type: "updated", enabled: true, size: "standard", label: "更新于", prefix: "", suffix: "" },
+      { id: "fault", type: "fault", enabled: true },
+    ],
+  };
+  const host = makePlugin({ config: { region: "global", printerId: "", printerName: "", display: legacy } });
+  const { runtime, logs } = makeRuntime({ plugin: host });
+  await runtime.start();
+  try {
+    const status = await runtime.actions.status();
+    assert.equal(status.displaySource, "custom");
+    assert.equal(status.displayInvalid, false);
+    assert.equal(status.displayLayout.version, 2);
+    assert.equal(status.displayLayout.revision, 6);
+    assert.equal(logs.warns.includes("显示配置无效，已回退到默认版式"), false);
+    assert.deepEqual(status.displayLayout.modules.map((m) => m.id), ["job", "print", "remaining", "temperature", "fans", "ams:0", "updated", "fault"]);
+    const job = status.displayLayout.modules.find((m) => m.id === "job");
+    assert.deepEqual([job.label, job.showTask, job.showStatus], ["作业", true, false]);
+    const print = status.displayLayout.modules.find((m) => m.id === "print");
+    assert.deepEqual([print.layerPrefix, print.progressSuffix, print.showLayers, print.showProgress, print.showBar], ["第", "成", true, true, true]);
+    const temp = status.displayLayout.modules.find((m) => m.id === "temperature");
+    assert.deepEqual([temp.nozzleLabel, temp.showChamber, temp.showNozzle, temp.showBed], ["喷头 / 目标", false, true, true]);
+    assert.equal(status.displayLayout.modules.find((m) => m.id === "remaining").showEta, true);
+    assert.equal(host.savedConfigs.length, 0, "仅读取迁移，不在启动时自动写回宿主配置");
+    await runtime.actions.setRegion({ region: "china" });
+    assert.equal(host.savedConfigs.at(-1).display.version, 2);
+    assert.equal(host.savedConfigs.at(-1).display.modules.find((m) => m.id === "job").label, "作业");
   } finally { await runtime.shutdown(); }
 });
 
@@ -1331,7 +1372,7 @@ test("宿主中的非法显示配置整体回退默认并记录脱敏诊断，�
     assert.equal(status.displayInvalid, true);
     assert.equal(status.displaySource, "default");
     assert.equal(status.displayLayout.revision, 0);
-    assert.equal(status.displayLayout.modules.length, 11);
+    assert.equal(status.displayLayout.modules.length, 8);
     // 内部配置写入不得把原始非法内容继续带下去。
     await runtime.actions.setRegion({ region: "china" });
     assert.equal(Object.hasOwn(host.savedConfigs.at(-1), "display"), false);
@@ -1359,16 +1400,16 @@ test("Direct Draw 默认使用内置模块模板绘制，保存后下一次绘�
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(draws.length, 1);
     assert.deepEqual(draws[0].display, createDefaultDisplay(0));
-    assert.equal(draws[0].display.modules.find((m) => m.id === "task").label, "");
+    assert.equal(draws[0].display.modules.find((m) => m.id === "job").label, "");
 
     const draft = cloneDisplay(createDefaultDisplay());
-    draft.modules.find((m) => m.id === "task").label = "作业";
+    draft.modules.find((m) => m.id === "job").label = "作业";
     const saved = await runtime.actions.saveDisplay({ display: draft, baseRevision: 0 });
     assert.equal(saved.status, "success");
     await new Promise((resolve) => setImmediate(resolve));
     await new Promise((resolve) => setImmediate(resolve));
     const last = draws.at(-1);
     assert.equal(last.display.revision, 1);
-    assert.equal(last.display.modules.find((m) => m.id === "task").label, "作业");
+    assert.equal(last.display.modules.find((m) => m.id === "job").label, "作业");
   } finally { await runtime.shutdown(); }
 });
