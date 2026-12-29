@@ -36,6 +36,10 @@
               <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.8 12 3.6l8.5 7.2"/><path d="M5.8 9.5V20h12.4V9.5"/><path d="M9.8 20v-5.4h4.4V20"/></svg>
               <span>设备概览</span>
             </button>
+            <button id="tab-display" role="tab" type="button" aria-selected="false" aria-controls="panel-display" tabindex="-1">
+              <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="7" width="19" height="10" rx="3"/><path d="M6 12h4"/><path d="M12.5 12h2"/><path d="M17 9.5v5"/><path d="M15 12h4"/></svg>
+              <span>显示</span>
+            </button>
             <button id="tab-account" role="tab" type="button" aria-selected="false" aria-controls="panel-account" tabindex="-1">
               <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"/></svg>
               <span>账号设置</span>
@@ -172,6 +176,115 @@
                   <div class="list-head"><h3>AMS 耗材</h3></div>
                   <p id="ams-empty" class="hint empty-inline">尚无 AMS 数据</p>
                   <ul id="ams-list" class="status-list ams-list"></ul>
+                </section>
+              </div>
+            </section>
+
+            <section id="panel-display" role="tabpanel" aria-labelledby="tab-display" hidden>
+              <div class="display-head">
+                <div class="display-title-group">
+                  <h2>Flexbar 显示</h2>
+                  <span id="display-dirty-badge" class="badge display-state-badge">已保存</span>
+                  <span id="display-capacity" class="display-capacity"></span>
+                </div>
+                <div class="display-head-actions">
+                  <button id="display-reset-btn" type="button" class="display-quiet-btn">恢复默认</button>
+                  <button id="display-discard-btn" type="button" class="secondary display-discard-btn" disabled>放弃修改</button>
+                  <button id="display-save-btn" type="button" class="primary display-save-btn" disabled>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7"/></svg>
+                    <span>保存并应用</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="display-remote-hint" class="banner" role="status" hidden></div>
+              <div id="display-conflict" class="card display-conflict" role="alert" hidden>
+                <p id="display-conflict-message"></p>
+                <div class="actions compact">
+                  <button id="display-conflict-load" type="button" class="secondary">载入最新布局</button>
+                  <button id="display-conflict-overwrite" type="button" class="primary">用我的草稿覆盖</button>
+                </div>
+              </div>
+              <div id="display-message" class="message" role="status" aria-live="polite" hidden></div>
+
+              <section class="card display-preview-card" aria-label="Flexbar 预览">
+                <div class="display-preview-toolbar">
+                  <div class="display-preview-title">
+                    <h3>Flexbar 预览</h3>
+                    <span id="display-preview-badge" class="badge display-source-badge">样例</span>
+                  </div>
+                  <div class="display-preview-controls">
+                    <label class="display-source-field" for="display-preview-source">
+                      <span>预览数据</span>
+                      <select id="display-preview-source"></select>
+                    </label>
+                    <div class="display-zoom-group" role="group" aria-label="预览缩放">
+                      <button id="display-zoom-fit" type="button" class="display-zoom-btn" aria-pressed="true" title="整条适应宽度">适应</button>
+                      <button id="display-zoom-100" type="button" class="display-zoom-btn" aria-pressed="false" title="原始像素大小">100%</button>
+                      <button id="display-zoom-150" type="button" class="display-zoom-btn" aria-pressed="false" title="放大 1.5 倍并拖动查看细节">150%</button>
+                      <button id="display-zoom-200" type="button" class="display-zoom-btn" aria-pressed="false" title="放大 2 倍并拖动查看细节">200%</button>
+                    </div>
+                  </div>
+                </div>
+                <ul id="display-issues" class="display-issues" role="alert" hidden></ul>
+                <div class="display-stage">
+                  <div id="display-preview-viewport" class="display-preview-viewport" tabindex="0" role="group" aria-label="Flexbar 预览；放大后可用鼠标拖动，或横向滚动查看整条内容">
+                    <canvas id="display-preview-canvas" width="2170" height="60" aria-label="Flexbar 显示预览"></canvas>
+                  </div>
+                </div>
+                <div class="display-overview-row">
+                  <div id="display-overview" class="display-minimap" aria-hidden="true">
+                    <canvas id="display-preview-overview" width="2170" height="60"></canvas>
+                    <div id="display-preview-window" class="display-preview-window"></div>
+                  </div>
+                  <p id="display-preview-note" class="display-preview-note"></p>
+                </div>
+                <p class="display-preview-footnote">预览复用生产绘制代码；浏览器使用系统字体回退，字宽可能与 Flexbar 略有差异。</p>
+              </section>
+
+              <div class="display-workbench">
+                <section class="card display-library-card">
+                  <div class="display-library-head">
+                    <h3>轨道模块</h3>
+                    <button id="display-add-ams-open" type="button" class="secondary display-add-ams-btn" aria-expanded="false" aria-controls="display-add-ams-panel">
+                      <svg class="display-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                      <span>AMS 模块</span>
+                    </button>
+                  </div>
+                  <div id="display-add-ams-panel" class="display-add-ams" hidden>
+                    <div id="display-ams-detected" class="display-ams-detected"></div>
+                    <div class="display-ams-manual">
+                      <label for="display-ams-manual-id">手动指定单元 ID</label>
+                      <div class="display-ams-manual-row">
+                        <input id="display-ams-manual-id" type="number" min="0" step="1" inputmode="numeric" placeholder="例如 1">
+                        <button id="display-ams-add-confirm" type="button">添加</button>
+                      </div>
+                    </div>
+                    <p id="display-add-error" class="display-error" role="alert" hidden></p>
+                    <p class="hint">按真实单元 ID 绑定；未检测到的单元保存后显示中性占位。</p>
+                  </div>
+                  <div class="display-library-tabs" role="group" aria-label="模块分组">
+                    <button id="display-group-enabled" type="button" class="display-library-tab" aria-pressed="true">
+                      <span>已显示</span>
+                      <span id="display-enabled-count" class="display-count">0</span>
+                    </button>
+                    <button id="display-group-hidden" type="button" class="display-library-tab" aria-pressed="false">
+                      <span>未显示</span>
+                      <span id="display-hidden-count" class="display-count">0</span>
+                    </button>
+                  </div>
+                  <div class="display-library-list">
+                    <ol id="display-enabled-list" class="display-module-list" aria-label="已显示模块"></ol>
+                    <ul id="display-hidden-list" class="display-module-list" aria-label="未显示模块" hidden></ul>
+                  </div>
+                </section>
+
+                <section class="card display-inspector-card">
+                  <div class="display-inspector-head">
+                    <h3>模块设置</h3>
+                    <span id="display-selected-name" class="display-inspector-name"></span>
+                  </div>
+                  <div id="display-module-settings" class="display-settings"></div>
                 </section>
               </div>
             </section>

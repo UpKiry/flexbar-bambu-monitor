@@ -9,15 +9,15 @@
 任务 · 层数 · 进度 · 剩余时间 · 喷嘴与热床 · 风扇 · AMS 槽位，一眼看全。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-v0.8.0-cfe36b?labelColor=14181a&style=flat-square" />
-  <img alt="tests" src="https://img.shields.io/badge/tests-430%20passing-3fb950?labelColor=14181a&style=flat-square" />
+  <img alt="version" src="https://img.shields.io/badge/version-v0.9.0-cfe36b?labelColor=14181a&style=flat-square" />
+  <img alt="tests" src="https://img.shields.io/badge/tests-473%20passing-3fb950?labelColor=14181a&style=flat-square" />
   <img alt="license" src="https://img.shields.io/badge/license-MIT-8d9b90?labelColor=14181a&style=flat-square" />
-  <img alt="platform" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-8d9b90?labelColor=14181a&style=flat-square" />
+  <img alt="platform" src="https://img.shields.io/badge/platform-macOS-8d9b90?labelColor=14181a&style=flat-square" />
   <img alt="node" src="https://img.shields.io/badge/node-%3E%3D20-8d9b90?labelColor=14181a&style=flat-square" />
   <img alt="CI" src="https://github.com/UpKiry/flexbar-bambu-monitor/actions/workflows/release.yml/badge.svg" />
 </p>
 
-**[⬇ 下载最新安装包](https://github.com/UpKiry/flexbar-bambu-monitor/releases/latest)**  ·  **[📚 文档导航](docs/README.md)**  ·  **[🧾 v0.8.0 发行说明](docs/releases/v0.8.0.md)**  ·  **[🐛 反馈问题](https://github.com/UpKiry/flexbar-bambu-monitor/issues)**
+**[⬇ 下载最新安装包](https://github.com/UpKiry/flexbar-bambu-monitor/releases/latest)**  ·  **[📚 文档导航](docs/README.md)**  ·  **[🧾 v0.9.0 发行说明](docs/releases/v0.9.0.md)**  ·  **[🐛 反馈问题](https://github.com/UpKiry/flexbar-bambu-monitor/issues)**
 
 </div>
 
@@ -30,7 +30,7 @@
 
 | 特性 | 说明 |
 | --- | --- |
-| 🎛 **一条长条，全部状态** | 石墨黑底配薄荷绿进度，任务、层数、百分比、剩余时间、双温、风扇与 AMS 收进 2170 × 60 的 Direct Draw 界面，不占额外空间。 |
+| 🎛 **一条长条，由你定义** | 整个浏览器后台与 Flexbar 统一为 Catppuccin Mocha：蓝紫深色底、Mauve 粉紫强调、Green / Yellow / Red 柔和语义色。任务、层数、百分比、剩余时间、双温、风扇与 AMS 收进 2170 × 60 的 Direct Draw 界面；在后台「显示」中可按模块显示/隐藏、排序、选择三档宽度，多台 AMS 逐单元独立配置。 |
 | 🌐 **云端直连，免填 IP** | 走 Bambu 云端 MQTT / HTTPS，不需要局域网 IP、也不需要设备接入码；只连接当前账号设备列表里已验证的那台机器。 |
 | 🧠 **状态不糊弄** | 云端连接、设备在线、打印活动三者分开维护；缺失保留、`null` 清空、`0` 有效，断线保留最后读数而不是清零装作空闲。 |
 | 🏷 **旧值逐项标记** | 每个字段独立记录观测时间，过期只标「旧」，不合法的值不会刷新有效时间；AMS 按实际机型上报槽位，空槽就写「空」。 |
@@ -49,17 +49,20 @@
 | **任务 · 进度 · 温度** | 当前任务、`47 / 88` 层、进度百分比与预计剩余；喷嘴与热床各自带目标值。 |
 | **风扇 · AMS · 上报** | 风扇按机型能力显示；AMS 展示实际单元 / 槽位 ID、颜色、材质与可用余量，AMS lite 隐藏余量；最近上报时间独立保留。 |
 
+以上为默认模块模板。打开本机后台的「显示」标签，可按自己的阅读习惯重新组合；配置只在点击「保存并应用」后生效，并可随时恢复默认。
+
 <img src="docs/flexgate/banner-03-setup.png" width="100%" alt="三步开始，不用填 IP" />
 
 ---
 
 ## 🚀 快速开始
 
-需要 **FlexDesigner 1.3.0+** 与 **Flexbar**（manifest 声明 macOS 10.15+ / Windows 10+）。
+需要 **FlexDesigner 1.3.0+** 与 **Flexbar**；插件**仅支持 macOS 10.15+**，不再支持 Windows。
 
 1. **安装** —— 用 FlexDesigner 安装 [Releases](https://github.com/UpKiry/flexbar-bambu-monitor/releases/latest) 中的 `com.upkiry.bambumonitor.flexplugin`。
 2. **登录** —— 打开插件设置，点击 **进入后台**，选择账号区域（中国大陆 / 全球），在本机浏览器完成登录与验证码。
 3. **上屏** —— 选中已绑定的打印机，把「打印机状态」按键拖到 Flexbar。
+4. **自定义** —— 在后台「显示」标签中调整 Flexbar 模块，预览确认后点击「保存并应用」。
 
 > [!TIP]
 > 浏览器若未自动打开，可使用插件设置页显示的本机地址。后台地址含有访问凭据，请勿分享；密码、验证码、令牌、设备接入码与完整云端响应同样不要提交到 issue。
@@ -107,10 +110,10 @@ flowchart LR
 
 ## 🔐 隐私与安全
 
-- 令牌只进系统安全存储（macOS 钥匙串），插件配置只保存区域、所选设备 ID 与名称。
+- 令牌只进系统安全存储（macOS 钥匙串），插件配置只保存区域、所选设备 ID、名称与经校验的显示布局；布局中只包含模块、档位和用户可见的短标签。
 - 后台仅监听 `127.0.0.1`，API 使用随机令牌；日志经过 `src/util/logger.js` 脱敏，不记录密码、验证码、令牌、授权头或设备接入码。
 - 设备列表在适配层即丢弃 `dev_access_code`，原始完整响应不会写进日志或测试样本。
-- macOS 写入钥匙串失败或不可用时会提示并回退到内存（重启需重新登录）；Windows 的持久化凭据存储尚未实现。
+- 仅支持 macOS。钥匙串写入失败或不可用时会提示并回退到内存（重启需重新登录），不提供明文凭据文件兜底。
 
 ---
 
@@ -127,7 +130,7 @@ flowchart LR
 - **入口分层**：`src/plugin.js` 只做事件接线与生命周期，`src/runtime.js` 负责宿主事件、配置读写、UI 消息分发与绘制调度。
 - **依赖显式注入**：`auth/`、`cloud/`、`printer/`、`display/`、`util/` 按职责分层，通过 `createApi`、`createMqttClient`、`drawKeyFn` 传入依赖，可脱离宿主测试。
 - **发布目录**：`com.upkiry.bambumonitor.plugin/` 是 FlexDesigner 读取的插件目录（`manifest.json` + `ui/` + `resources/`），构建产物 `backend/` 不入库。
-- **测试**：27 个 `node:test` 文件、430 项测试，覆盖 mapper / reducer / presence / 调度预算 / Direct Draw / 后台安全边界。
+- **测试**：31 个 `node:test` 文件、473 项测试，覆盖 mapper / reducer / presence / 调度预算 / Direct Draw、自定义布局与后台安全边界。
 
 ---
 
@@ -138,8 +141,9 @@ flowchart LR
 - [x] Node 20 全量测试、生产构建、插件校验与打包（CI 内同样执行）
 - [ ] 自动恢复阈值、异常恢复路径的真机逐项验证
 - [ ] 多机型（X1 / P1 / A1 mini / AMS lite / 九槽）边界
-- [ ] Windows 实机与持久化凭据存储
+- [x] 平台范围收敛为仅 macOS（manifest、按键声明与文档同步）
 - [ ] macOS 钥匙串授权与重启恢复的真机验证
+- [ ] 自定义 Flexbar 显示在 FlexDesigner / Flexbar 真机上的人工验收
 
 当前候选、安装记录与逐项待验收清单统一记录在 [验证状态](docs/验证状态.md)，构建通过不等于真机通过。
 
@@ -152,7 +156,7 @@ flowchart LR
 | 配置环境、找目录、写代码、构建测试 | [开发指南](docs/开发指南.md) |
 | 理解登录、模块关系、多设备与绘制生命周期 | [架构设计](docs/架构设计.md) |
 | 改 MQTT、字段映射、在线状态、时效、机型或 AMS | [设备协议与状态模型](docs/设备协议与状态模型.md) |
-| 查看最新变更 | [v0.8.0 发行说明](docs/releases/v0.8.0.md) |
+| 查看最新变更 | [v0.9.0 发行说明](docs/releases/v0.9.0.md) |
 | 确认测过什么、还缺什么 | [验证状态](docs/验证状态.md) |
 | 在 macOS 上做真机验收 | [macOS 真机验收指南](docs/macOS真机验收指南.md) |
 
@@ -164,5 +168,5 @@ flowchart LR
 
 <div align="center">
 <br />
-<sub>Made with ☕ and 薄荷绿 for <a href="https://flexgate.enilinx.com/home/plugin">FlexGate</a> · 如果它让你的打印任务少看一眼手机，就给个 ⭐</sub>
+<sub>Made with ☕ and Catppuccin Mocha for <a href="https://flexgate.enilinx.com/home/plugin">FlexGate</a> · 如果它让你的打印任务少看一眼手机，就给个 ⭐</sub>
 </div>

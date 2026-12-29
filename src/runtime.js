@@ -9,6 +9,12 @@ const { createMonitorRegistry } = require("./printer/monitor-registry");
 const { getPrinterCapabilities } = require("./printer/capabilities");
 const { drawKey } = require("./display/key-renderer");
 const { drawDashboard } = require("./display/dashboard");
+const {
+  cloneDisplay,
+  createDefaultDisplay,
+  validateDisplayConfig,
+  resolveDisplayConfig,
+} = require("./display/custom-layout");
 const { createDisplayController } = require("./display/display-controller");
 const {
   buildDisplay,
@@ -86,6 +92,21 @@ function createPluginRuntime({
   const printer = monitors.defaultManager;
 
   let config = { ...DEFAULT_CONFIG };
+  /** 已保存的合法自定义显示配置；null 表示尚未自定义，使用内置默认模板。 */
+  let displayConfig = null;
+  let displayInvalid = false;
+  function currentDisplay() {
+    return displayConfig ? cloneDisplay(displayConfig) : createDefaultDisplay(displayRevision());
+  }
+  function displayRevision() {
+    return displayConfig ? displayConfig.revision : 0;
+  }
+  /** 只把非敏感的基础配置与已验证的显示布局写回宿主；从不保存原始非法配置。 */
+  function persistPayload(base = config, display = displayConfig) {
+    const payload = { ...base };
+    if (display) payload.display = cloneDisplay(display);
+    return payload;
+  }
   /** 默认设备切换时的关闭屏障；期间暂停新连接。 */
   let reconfiguring = false;
   /** 重配置修订号：丢弃过时的关闭回调。 */
@@ -209,6 +230,7 @@ function createPluginRuntime({
         printerName: devices.find((device) => device.id === printerId)?.name
           || (printerId === config.printerId ? config.printerName : ""),
         model: devices.find((device) => device.id === printerId)?.model,
+        display: currentDisplay(),
       };
     },
     inspectPrinter: (printerId) => ({ blocked: monitorBlockMessage(printerId) }),
@@ -266,8 +288,14 @@ function createPluginRuntime({
     syncMonitors();
   }
 
-  function applyConfig(next) {
+  function applyConfig(next, { fromHost = false } = {}) {
     const previous = config;
+    if (fromHost) {
+      const resolved = resolveDisplayConfig(next && typeof next === "object" ? next.display : undefined, { fallbackRevision: 0 });
+      displayConfig = resolved.source === "custom" ? resolved.config : null;
+      displayInvalid = resolved.invalid;
+      if (resolved.invalid) safeLogger.warn("显示配置无效，已回退到默认版式");
+    }
     config = normalizeConfig(next);
     const printerChanged = config.printerId !== previous.printerId;
     if (config.region !== previous.region) {
@@ -313,7 +341,7 @@ function createPluginRuntime({
       try {
         const stored = await plugin.getConfig?.();
         if (shuttingDown) return false;
-        applyConfig(stored);
+        applyConfig(stored, { fromHost: true });
         return true;
       } catch (error) {
         if (attempt === attempts) {
@@ -392,10 +420,10 @@ function createPluginRuntime({
         const only = devices[0];
         const next = { ...config, printerId: only.id, printerName: only.name };
         try {
-          await plugin.setConfig?.(next);
+          await plugin.setConfig?.(persistPayload(next));
           if (!current()) {
             // 写入在退出前已开始；恢复排队时的现有配置，避免保存旧账号设备。
-            await plugin.setConfig?.(config);
+            await plugin.setConfig?.(persistPayload(config));
             return;
           }
           applyConfig(next);
@@ -526,6 +554,9 @@ function createPluginRuntime({
           capabilities: getPrinterCapabilities(devices.find((device) => device.id === config.printerId)?.model, printer.state),
         },
         display: buildDisplayFor("progress"),
+        displayLayout: currentDisplay(),
+        displaySource: displayConfig ? "custom" : "default",
+        displayInvalid,
         views: display.listViews(),
         admin: adminController ? adminController.info() : { available: false },
       };
@@ -597,9 +628,9 @@ function createPluginRuntime({
         }
         const next = { ...config, printerId, printerName: device?.name || payload?.printerName || "" };
         try {
-          await plugin.setConfig(next);
+          await plugin.setConfig(persistPayload(next));
           if (!current()) {
-            await plugin.setConfig(config);
+            await plugin.setConfig(persistPayload(config));
             return { status: "cancelled" };
           }
         } catch (error) {
@@ -619,9 +650,9 @@ function createPluginRuntime({
         if (region === config.region) return { status: "success", config };
         const next = { ...config, region };
         try {
-          await plugin.setConfig(next);
+          await plugin.setConfig(persistPayload(next));
           if (shuttingDown || epoch !== sessionGeneration) {
-            await plugin.setConfig(config);
+            await plugin.setConfig(persistPayload(config));
             return { status: "cancelled" };
           }
         } catch (error) {
@@ -630,6 +661,37 @@ function createPluginRuntime({
         }
         applyConfig(next);
         return { status: "success", config, auth: auth.snapshot() };
+      });
+    },
+    async saveDisplay(payload) {
+      return queueConfig(async () => {
+        if (shuttingDown) return { status: "cancelled" };
+        let candidate;
+        try {
+          candidate = validateDisplayConfig(payload?.display);
+        } catch (error) {
+          return { status: "error", message: error?.message || "显示配置无效", issues: Array.isArray(error?.issues) ? error.issues : [] };
+        }
+        const currentRevision = displayRevision();
+        const overwrite = payload?.overwrite === true;
+        if (!overwrite && payload?.baseRevision !== currentRevision) {
+          return {
+            status: "conflict",
+            message: "显示布局已在其他地方更新，请选择载入最新布局或用当前草稿覆盖",
+            display: currentDisplay(),
+          };
+        }
+        const nextDisplay = { ...candidate, revision: currentRevision + 1 };
+        try {
+          await plugin.setConfig(persistPayload(config, nextDisplay));
+        } catch (error) {
+          logError("保存显示布局失败", error);
+          return { status: "error", message: "保存显示布局失败" };
+        }
+        displayConfig = nextDisplay;
+        displayInvalid = false;
+        renderAll({ urgent: true }).catch((error) => logError("刷新自定义显示失败", error));
+        return { status: "success", display: cloneDisplay(nextDisplay) };
       });
     },
     async requestFullState() {
@@ -692,7 +754,7 @@ function createPluginRuntime({
           const next = { ...config, region: sessionRegion };
           config = next;
           try {
-            await plugin.setConfig?.(next);
+            await plugin.setConfig?.(persistPayload(next));
           } catch {
             safeLogger.warn("保存账号区域配置失败");
           }

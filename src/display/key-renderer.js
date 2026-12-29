@@ -9,20 +9,21 @@ const { TONES } = require("./presenter");
  * - 颜色按语气映射，状态可一眼分辨。
  */
 
+// Catppuccin Mocha：Base/Mantle 衬底与 Green / Yellow / Red / Overlay 语义前景。
 const BACKGROUNDS = {
-  muted: "#14181d",
-  normal: "#101a17",
-  positive: "#0f1d16",
-  warning: "#1e1710",
-  critical: "#1e1115",
+  muted: "#181825",
+  normal: "#1e1e2e",
+  positive: "#1e1e2e",
+  warning: "#3a303d",
+  critical: "#3d2a39",
 };
 
 const FOREGROUNDS = {
-  muted: "#8c9aad",
-  normal: "#54d6a6",
-  positive: "#54d6a6",
-  warning: "#f2b866",
-  critical: "#ff6b7a",
+  muted: "#9399b2",
+  normal: "#a6e3a1",
+  positive: "#a6e3a1",
+  warning: "#f9e2af",
+  critical: "#f38ba8",
 };
 
 /** mdi 图标名在 manifest 里用 "mdi mdi-xxx" 前缀，这里补上。 */

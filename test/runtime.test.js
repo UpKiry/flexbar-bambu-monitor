@@ -1211,3 +1211,164 @@ test("后台能力按选中设备和实时数据计算，不跨设备沿用", as
     assert.equal((await runtime.actions.status()).printer.capabilities.sensors.chamber, true);
   } finally { await runtime.shutdown(); }
 });
+
+test("显示状态默认来自内置模板，保存自定义布局持久化到插件配置并返回新修订号", async () => {
+  const { createDefaultDisplay, cloneDisplay, validateDisplayConfig } = require("../src/display/custom-layout");
+  const host = makePlugin({ config: { region: "global", printerId: "DEV1", printerName: "X1-01" } });
+  const { runtime } = makeRuntime({ plugin: host });
+  await runtime.start();
+  try {
+    let status = await runtime.actions.status();
+    assert.equal(status.displaySource, "default");
+    assert.equal(status.displayInvalid, false);
+    assert.deepEqual(status.displayLayout, createDefaultDisplay(0));
+
+    const draft = cloneDisplay(createDefaultDisplay());
+    draft.modules.find((m) => m.id === "activity").enabled = false;
+    draft.modules.find((m) => m.id === "task").label = "作业";
+    draft.modules.find((m) => m.id === "task").size = "wide";
+    const result = await runtime.actions.saveDisplay({ display: draft, baseRevision: 0 });
+    assert.equal(result.status, "success");
+    assert.equal(result.display.revision, 1);
+    assert.equal(result.display.modules.find((m) => m.id === "task").label, "作业");
+    assert.equal(validateDisplayConfig(result.display).revision, 1);
+    const persisted = host.savedConfigs.at(-1);
+    assert.deepEqual({ region: persisted.region, printerId: persisted.printerId, printerName: persisted.printerName }, {
+      region: "global", printerId: "DEV1", printerName: "X1-01",
+    });
+    assert.deepEqual(persisted.display, result.display);
+    status = await runtime.actions.status();
+    assert.equal(status.displaySource, "custom");
+    assert.deepEqual(status.displayLayout, result.display);
+    assert.equal(runtime.config.display, undefined, "运行时基础配置保持原有形状，不混入布局");
+  } finally { await runtime.shutdown(); }
+});
+
+test("保存显示布局拒绝非法模块与超容量草稿，不写入宿主配置", async () => {
+  const { createDefaultDisplay, cloneDisplay } = require("../src/display/custom-layout");
+  const host = makePlugin();
+  const { runtime } = makeRuntime({ plugin: host });
+  await runtime.start();
+  try {
+    const unknown = cloneDisplay(createDefaultDisplay());
+    unknown.modules[0].type = "weather";
+    const invalid = await runtime.actions.saveDisplay({ display: unknown, baseRevision: 0 });
+    assert.equal(invalid.status, "error");
+    assert.ok(invalid.issues.some((issue) => issue.code === "unknown-module"));
+
+    const over = cloneDisplay(createDefaultDisplay());
+    over.modules.find((m) => m.id === "ams:0").size = "wide";
+    const tooWide = await runtime.actions.saveDisplay({ display: over, baseRevision: 0 });
+    assert.equal(tooWide.status, "error");
+    const capacity = tooWide.issues.find((issue) => issue.code === "capacity");
+    assert.ok(capacity);
+    assert.ok(capacity.moduleIds.includes("ams:0"));
+    assert.equal(host.savedConfigs.length, 0);
+    assert.equal((await runtime.actions.status()).displaySource, "default");
+  } finally { await runtime.shutdown(); }
+});
+
+test("显示布局保存按修订号拒绝静默覆盖，显式覆盖会递增修订号", async () => {
+  const { createDefaultDisplay, cloneDisplay } = require("../src/display/custom-layout");
+  const host = makePlugin();
+  const { runtime } = makeRuntime({ plugin: host });
+  await runtime.start();
+  try {
+    const first = cloneDisplay(createDefaultDisplay());
+    first.modules.find((m) => m.id === "task").label = "第一版";
+    const saved = await runtime.actions.saveDisplay({ display: first, baseRevision: 0 });
+    assert.equal(saved.status, "success");
+    assert.equal(host.savedConfigs.length, 1);
+
+    const stale = cloneDisplay(createDefaultDisplay());
+    stale.modules.find((m) => m.id === "task").label = "旧草稿";
+    const conflict = await runtime.actions.saveDisplay({ display: stale, baseRevision: 0 });
+    assert.equal(conflict.status, "conflict");
+    assert.equal(conflict.display.revision, 1);
+    assert.equal(conflict.display.modules.find((m) => m.id === "task").label, "第一版");
+    assert.equal(host.savedConfigs.length, 1, "冲突不得写入配置");
+
+    const overwritten = await runtime.actions.saveDisplay({ display: stale, baseRevision: 0, overwrite: true });
+    assert.equal(overwritten.status, "success");
+    assert.equal(overwritten.display.revision, 2);
+    assert.equal(overwritten.display.modules.find((m) => m.id === "task").label, "旧草稿");
+    assert.equal(host.savedConfigs.at(-1).display.revision, 2);
+  } finally { await runtime.shutdown(); }
+});
+
+test("切换账号区域或打印机时保留已保存的显示布局", async () => {
+  const { createDefaultDisplay, cloneDisplay } = require("../src/display/custom-layout");
+  const host = makePlugin();
+  const { runtime } = makeRuntime({ plugin: host });
+  await runtime.start();
+  try {
+    const draft = cloneDisplay(createDefaultDisplay());
+    draft.modules.find((m) => m.id === "nozzle").label = "喷头 / 目标";
+    const saved = await runtime.actions.saveDisplay({ display: draft, baseRevision: 0 });
+    assert.equal(saved.status, "success");
+    const region = await runtime.actions.setRegion({ region: "china" });
+    assert.equal(region.status, "success");
+    assert.equal(host.savedConfigs.at(-1).region, "china");
+    assert.deepEqual(host.savedConfigs.at(-1).display, saved.display);
+    const printer = await runtime.actions.setPrinter({ printerId: "" });
+    assert.equal(printer.status, "success");
+    assert.equal(host.savedConfigs.at(-1).display.modules.find((m) => m.id === "nozzle").label, "喷头 / 目标");
+  } finally { await runtime.shutdown(); }
+});
+
+test("宿主中的非法显示配置整体回退默认并记录脱敏诊断，不把原始内容写入日志或重新持久化", async () => {
+  const host = makePlugin({ config: {
+    region: "global", printerId: "", printerName: "",
+    display: { version: 99, revision: 4, modules: [{ type: "task", label: "SECRET-DISPLAY-CONTENT" }], marker: "SECRET-DISPLAY-MARKER" },
+  } });
+  const { runtime, logs } = makeRuntime({ plugin: host });
+  await runtime.start();
+  try {
+    assert.ok(logs.warns.includes("显示配置无效，已回退到默认版式"));
+    assert.equal(logs.warns.some((line) => line.includes("SECRET-DISPLAY")), false);
+    assert.equal(logs.errors.some((line) => line.includes("SECRET-DISPLAY")), false);
+    const status = await runtime.actions.status();
+    assert.equal(status.displayInvalid, true);
+    assert.equal(status.displaySource, "default");
+    assert.equal(status.displayLayout.revision, 0);
+    assert.equal(status.displayLayout.modules.length, 11);
+    // 内部配置写入不得把原始非法内容继续带下去。
+    await runtime.actions.setRegion({ region: "china" });
+    assert.equal(Object.hasOwn(host.savedConfigs.at(-1), "display"), false);
+    // 以默认模板作为基线重新保存即可恢复自定义能力。
+    const fixed = { ...status.displayLayout, modules: [{ ...status.displayLayout.modules[0], label: "修复" }, ...status.displayLayout.modules.slice(1)] };
+    const saved = await runtime.actions.saveDisplay({ display: fixed, baseRevision: 0 });
+    assert.equal(saved.status, "success");
+    assert.equal(saved.display.revision, 1);
+  } finally { await runtime.shutdown(); }
+});
+
+test("Direct Draw 默认使用内置模块模板绘制，保存后下一次绘制立即携带新布局", async () => {
+  const { createDefaultDisplay, cloneDisplay } = require("../src/display/custom-layout");
+  const host = makePlugin();
+  const draws = [];
+  const { runtime } = makeRuntime({
+    plugin: host,
+    drawDashboardFn: async (args) => { draws.push(args); },
+    createCanvas: () => ({}),
+  });
+  await runtime.start();
+  try {
+    const direct = { ...keys()[0], cfg: { keyType: "directDraw" } };
+    host.handlers.get("plugin.alive")({ serialNumber: "SN", keys: [direct] });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(draws.length, 1);
+    assert.deepEqual(draws[0].display, createDefaultDisplay(0));
+    assert.equal(draws[0].display.modules.find((m) => m.id === "task").label, "");
+
+    const draft = cloneDisplay(createDefaultDisplay());
+    draft.modules.find((m) => m.id === "task").label = "作业";
+    const saved = await runtime.actions.saveDisplay({ display: draft, baseRevision: 0 });
+    assert.equal(saved.status, "success");
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    const last = draws.at(-1);
+    assert.equal(last.display.revision, 1);
+    assert.equal(last.display.modules.find((m) => m.id === "task").label, "作业");
+  } finally { await runtime.shutdown(); }
+});

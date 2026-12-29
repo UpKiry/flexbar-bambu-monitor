@@ -128,6 +128,7 @@ function createDisplayController({
           hasPrinter: Boolean(printerId),
           printerName: input.printerName,
           model: input.model,
+          display: input.display,
           feedback: touchFeedbackFor(serialNumber, session, printerId),
         });
       }).catch((error) => {

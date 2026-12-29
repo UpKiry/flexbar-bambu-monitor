@@ -3,9 +3,10 @@ const { FONT_FAMILY } = require("./fonts");
 const WIDTH = 2170;
 const HEIGHT = 60;
 const COLORS = {
-  background: "#101512", foreground: "#edf2ec", secondary: "#8d9b90",
-  divider: "#2b362e", green: "#b4e9c5", amber: "#edc184",
-  red: "#f09385", stale: "#a8aba3", alertBackground: "#301b1c",
+  // Catppuccin Mocha：Base/Mantle 分层、Text 主读数、Mauve 主强调与柔和语义色。
+  background: "#1e1e2e", foreground: "#cdd6f4", secondary: "#a6adc8",
+  divider: "#313244", accent: "#cba6f7", green: "#a6e3a1", amber: "#f9e2af",
+  red: "#f38ba8", stale: "#9399b2", alertBackground: "#3e2937",
 };
 
 function textOf(value, fallback = "—") {
@@ -116,7 +117,6 @@ function renderDashboard(canvas, model, { width = WIDTH } = {}) {
     }
 
     rect(0, 0, WIDTH, HEIGHT, COLORS.background);
-    rect(0, 0, 3, HEIGHT, accent);
     // 设备自定义名始终在首段，不以型号替代。
     const printerName = ui.precondition ? textOf(model?.printerName, "打印机")
       : textOf(ui.title, textOf(model?.printerName, "打印机"));
@@ -155,13 +155,13 @@ function renderDashboard(canvas, model, { width = WIDTH } = {}) {
     const numericText = progress.text.endsWith("%") ? progress.text.slice(0, -1).trim() : progress.text;
     const progressWidth = text(numericText, 512, 27, 39,
       // 宿主 Canvas 对非整百字重的字宽计算异常，会导致数字被整段裁掉。
-      progress.stale ? COLORS.stale : accent, progress.stale ? 96 : 111, 600);
+      progress.stale ? COLORS.stale : COLORS.accent, progress.stale ? 96 : 111, 600);
     if (progress.text !== "—") text("%", 516 + progressWidth, 33, 17, COLORS.secondary, 20);
     if (progress.stale && progress.text !== "—") text("旧", 540 + progressWidth, 33, 10, COLORS.amber, 13);
     rect(514, 53, 139, 2, COLORS.divider);
     if (typeof ui.progress?.value === "number" && Number.isFinite(ui.progress.value) &&
         ui.progress.value >= 0 && ui.progress.value <= 100) {
-      rect(514, 53, 139 * ui.progress.value / 100, 2, progress.stale ? COLORS.stale : accent);
+      rect(514, 53, 139 * ui.progress.value / 100, 2, progress.stale ? COLORS.stale : COLORS.accent);
     }
     divider(680);
     label("预计剩余", 704, 145);

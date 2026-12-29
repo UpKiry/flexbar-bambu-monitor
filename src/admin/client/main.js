@@ -19,6 +19,7 @@ const model = require("./view-model");
 const { createPoller } = require("./polling");
 const { createRenderer } = require("./render");
 const { createActions } = require("./actions");
+const { createDisplayEditor } = require("./display-editor");
 const { diagnosticExport, copyDiagnosticsText } = require("./diagnostics");
 
 function buildApp({ document: documentRef, location: locationRef, history: historyRef, fetchFn, storage: storageRef } = {}) {
@@ -52,6 +53,7 @@ function buildApp({ document: documentRef, location: locationRef, history: histo
   let renderer;
   let poller;
   let actions;
+  let editor;
 
   const api = apiModule.createApi({
     fetchFn: fetcher,
@@ -89,6 +91,7 @@ function buildApp({ document: documentRef, location: locationRef, history: histo
       }
       state.status = data;
       renderer.renderStatus(data, { onFirstPayload: () => renderSnapshot() });
+      editor?.onStatus(data);
     },
     onDiagnostics: (data) => {
       state.diagnostics = data;
@@ -127,6 +130,21 @@ function buildApp({ document: documentRef, location: locationRef, history: histo
     regionOf,
   });
 
+  editor = createDisplayEditor({
+    document: doc,
+    getState,
+    api,
+    renderer,
+    loadStatus: poller.loadStatus,
+  });
+
+  function switchTab(name) {
+    if (editor && !editor.confirmLeave(name)) return false;
+    renderer.selectTab(name);
+    editor?.onTabSelected(name);
+    return true;
+  }
+
   function renderSnapshot() {
     const snapshot = diagnosticExport({ status: state.status, diagnostics: state.diagnostics }).status;
     renderer.renderSnapshot(state.status, JSON.stringify(snapshot, null, 2));
@@ -140,7 +158,7 @@ function buildApp({ document: documentRef, location: locationRef, history: histo
   function bindEvents() {
     for (const [index, name] of renderer.TAB_NAMES.entries()) {
       const tab = doc.getElementById(`tab-${name}`);
-      tab.addEventListener("click", () => renderer.selectTab(name));
+      tab.addEventListener("click", () => switchTab(name));
       tab.addEventListener("keydown", (event) => {
         let next;
         if (event.key === "ArrowRight") next = (index + 1) % renderer.TAB_NAMES.length;
@@ -149,7 +167,7 @@ function buildApp({ document: documentRef, location: locationRef, history: histo
         if (event.key === "End") next = renderer.TAB_NAMES.length - 1;
         if (next === undefined) return;
         event.preventDefault();
-        renderer.selectTab(renderer.TAB_NAMES[next]);
+        if (!switchTab(renderer.TAB_NAMES[next])) return;
         doc.getElementById(`tab-${renderer.TAB_NAMES[next]}`).focus();
       });
     }
@@ -239,6 +257,7 @@ function buildApp({ document: documentRef, location: locationRef, history: histo
     poller,
     renderer,
     actions,
+    editor,
     loadStatus: poller.loadStatus,
     loadDiagnostics: poller.loadDiagnostics,
     renderStatus: renderer.renderStatus,

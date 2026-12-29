@@ -133,17 +133,17 @@ export default {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #9e9e9e;
+  background: #8c8fa1; /* Catppuccin Latte Overlay1 */
   flex: none;
 }
 .status-dot.success {
-  background: #2e7d32;
+  background: #40a02b; /* Catppuccin Latte Green */
 }
 .status-dot.error {
-  background: #c62828;
+  background: #d20f39; /* Catppuccin Latte Red */
 }
 .status-dot.muted {
-  background: #9e9e9e;
+  background: #8c8fa1;
 }
 .status-text {
   font-weight: 500;

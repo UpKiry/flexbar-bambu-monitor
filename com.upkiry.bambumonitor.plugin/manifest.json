@@ -1,7 +1,7 @@
 {
     "name": "Bambu Monitor",
     "uuid": "com.upkiry.bambumonitor",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "author": "upkiry",
     "entry": "backend/plugin.cjs",
     "description": "在 Flexbar 上监控 Bambu Lab 打印机的云端状态与打印进度",
@@ -16,10 +16,6 @@
         {
             "platform": "mac",
             "minimumVersion": "10.15"
-        },
-        {
-            "platform": "windows",
-            "minimumVersion": "10"
         }
     ],
     "device": [
@@ -43,7 +39,6 @@
                     "keyType": "directDraw",
                     "clickable": true,
                     "platform": [
-                        "windows",
                         "mac"
                     ]
                 },

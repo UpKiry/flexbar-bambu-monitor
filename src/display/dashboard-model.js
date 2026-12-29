@@ -27,27 +27,43 @@ function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey 
     current: reading(state[key]?.current, `${key}.current`, number, v => String(Math.round(v))),
     target: reading(state[key]?.target, `${key}.target`, number, v => String(Math.round(v))),
   });
-  const allSlots = (state.ams?.units || []).flatMap(unit => (unit?.slots || []).filter(slot => slot && typeof slot === 'object').map(slot => {
-    const marks = state.freshness?.ams?.units?.[unit.id]?.slots?.[slot.id];
-    const r = (key, valid, format = String) => ({
-      text: valid(slot[key]) ? format(slot[key]) : '—',
-      stale: valid(slot[key]) && !markFresh(marks?.[key]),
+  const rawUnits = (state.ams?.units || []).filter(unit => unit && typeof unit === 'object' && !Array.isArray(unit));
+  // 逐单元保留真实身份与槽位，供自定义布局按单元 ID 单独绘制；旧版摘要仍由 slots 使用。
+  const amsUnits = rawUnits.map(unit => {
+    const unitId = String(unit.id);
+    const identity = capabilities.ams[unitId];
+    const slots = (Array.isArray(unit.slots) ? unit.slots : []).filter(slot => slot && typeof slot === 'object').map(slot => {
+      const marks = state.freshness?.ams?.units?.[unit.id]?.slots?.[slot.id];
+      const r = (key, valid, format = String) => ({
+        text: valid(slot[key]) ? format(slot[key]) : '—',
+        stale: valid(slot[key]) && !markFresh(marks?.[key]),
+      });
+      const empty = slot.exists === false;
+      return {
+        unitId, id: slot.id,
+        exists: r('exists', v => typeof v === 'boolean', v => v ? '有' : '空'),
+        material: empty ? { text: '空', stale: !markFresh(marks?.exists) } : r('material', text, v => v.trim()),
+        color: empty ? { text: '—', stale: false } : r('color', v => typeof v === 'string' && /^[0-9a-f]{8}$/i.test(v), v => `#${v.slice(0, 6)}`),
+        remaining: !empty && capabilities.ams[unitId]?.remaining ? r('remaining', percent, v => `${Math.round(v)}%`) : { text: '—', stale: false },
+      };
     });
-    const empty = slot.exists === false;
     return {
-      unitId: unit.id, id: slot.id,
-      exists: r('exists', v => typeof v === 'boolean', v => v ? '有' : '空'),
-      material: empty ? { text: '空', stale: !markFresh(marks?.exists) } : r('material', text, v => v.trim()),
-      color: empty ? { text: '—', stale: false } : r('color', v => typeof v === 'string' && /^[0-9a-f]{8}$/i.test(v), v => `#${v.slice(0, 6)}`),
-      remaining: !empty && capabilities.ams[unit.id]?.remaining ? r('remaining', percent, v => `${Math.round(v)}%`) : { text: '—', stale: false },
+      id: unitId,
+      label: identity?.label || 'AMS（类型未知）',
+      type: identity?.type || 'unknown',
+      canRemain: Boolean(identity?.remaining),
+      slots,
     };
-  }));
+  });
+  const allSlots = amsUnits.flatMap(unit => unit.slots);
   const faults = [
     nonzero(state.printError) ? reading(state.printError, 'printError', code, v => `错误 ${v}`) : null,
     nonzero(state.printErrorCode) ? reading(state.printErrorCode, 'printErrorCode', code, v => `代码 ${v}`) : null,
     Array.isArray(state.hms) && state.hms.length ? reading(state.hms, 'hms', Array.isArray, entries => `HMS ${entries.map(entry => [entry?.code, entry?.attr, entry?.module].filter(code).join('/') || '详情未知').join(', ')}`) : null,
   ].filter(Boolean);
   const freshFault = faults.some(fault => !fault.stale);
+  const freshFailed = state.activity === 'failed' && fresh('activity');
+  const faultActive = freshFault || freshFailed;
   const faultReports = [['printError', state.printError], ['printErrorCode', state.printErrorCode]]
     .filter(([, value]) => code(value)).map(([key]) => key);
   if (Array.isArray(state.hms)) faultReports.push('hms');
@@ -80,7 +96,11 @@ function buildDashboardUi(input, { fresh, markFresh, activityLabel, activityKey 
     slots: allSlots.slice(0, 4), extraSlots: Math.max(0, allSlots.length - 4),
     amsLabel: firstUnit ? `${capabilities.ams[firstUnit.id]?.label || 'AMS'} · ${firstUnit.id}` : 'AMS',
     updated: { text: time, stale: Boolean(status) || link?.state !== 'connected' || state.reportStale === true },
-    fault, urgent: !precondition && (faults.length > 0 || (state.activity === 'failed' && fresh('activity'))),
+    fault,
+    faultHasRaw: faults.length > 0,
+    faultActive,
+    amsUnits,
+    urgent: !precondition && (faults.length > 0 || freshFailed),
   };
 }
 

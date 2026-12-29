@@ -57,6 +57,7 @@ const adminClient = {
     sourcemap: false,
   },
   plugins: [
+    json(),
     nodeResolve({ browser: true }),
     commonjs(),
     !isWatching && terser(),

@@ -41,6 +41,7 @@ const ACTIONS = new Set([
   "setRegion",
   "requestFullState",
   "testConnection",
+  "saveDisplay",
 ]);
 
 const RATE_LIMITS = new Map([

@@ -1,5 +1,6 @@
 const { buildDashboardUi } = require("./dashboard-model");
 const { renderDashboard } = require("./dashboard-renderer");
+const { renderCustomDashboard } = require("./custom-renderer");
 const { fieldIsFresh, markIsFresh: observationIsFresh, presenceDisplay } = require("./presenter");
 
 // 与 presenter 使用相同的上报过期阈值。
@@ -115,17 +116,24 @@ function buildDashboardModel({ state, link, presence = state?.presence, signedIn
   };
 }
 
-/** createCanvas(width, 60) 必须提供 2D context 和 PNG data URL 编码。 */
-async function drawDashboard({ plugin, serialNumber, key, createCanvas, width = WIDTH, ...input } = {}) {
+/**
+ * createCanvas(width, 60) 必须提供 2D context 和 PNG data URL 编码。
+ * 传入 display 时使用自定义布局渲染；未传入时保留旧独立渲染入口供兼容测试与旧调用。
+ */
+async function drawDashboard(options = {}) {
+  const { plugin, serialNumber, key, createCanvas, width = WIDTH, display } = options;
   if (typeof plugin?.directDraw !== "function") throw new TypeError("需要 plugin.directDraw");
   if (typeof createCanvas !== "function") throw new TypeError("需要注入 createCanvas");
   if (!Number.isInteger(width) || width <= 0) throw new TypeError("width 必须为正整数");
+  const { display: _display, plugin: _plugin, serialNumber: _serial, key: _key, createCanvas: _canvas, width: _width, ...input } = options;
   const canvas = createCanvas(width, HEIGHT);
-  renderDashboard(canvas, buildDashboardModel(input), { width });
+  const model = buildDashboardModel(input);
+  if (display !== undefined) renderCustomDashboard(canvas, model, display, { width });
+  else renderDashboard(canvas, model, { width });
   if (typeof canvas?.toDataURL !== "function") throw new TypeError("画布需要支持 toDataURL");
   const image = canvas.toDataURL("image/png");
   if (typeof image !== "string" || !image.startsWith("data:image/png;base64,")) throw new TypeError("画布未返回 PNG data URL");
   return plugin.directDraw(serialNumber, key, image, false, 0);
 }
 
-module.exports = { WIDTH, HEIGHT, buildDashboardModel, renderDashboard, drawDashboard };
+module.exports = { WIDTH, HEIGHT, buildDashboardModel, renderDashboard, renderCustomDashboard, drawDashboard };

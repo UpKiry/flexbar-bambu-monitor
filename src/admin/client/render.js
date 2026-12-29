@@ -465,7 +465,7 @@ function createRenderer({ document: documentRef, getState, model, format }) {
     }
   }
 
-  const TAB_NAMES = ["overview", "account", "diagnostics", "debug"];
+  const TAB_NAMES = ["overview", "display", "account", "diagnostics", "debug"];
 
   function selectTab(name) {
     if (!TAB_NAMES.includes(name)) return;
