@@ -403,31 +403,37 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
     }
 
     /**
-     * 温度三联：在同一紧凑宽里每路一列，当前值大字在上、目标值小号淡色在下。
-     * 目标值不再带斜杠，也不与当前值同行；实际能力与显隐偏好决定列数。
+     * 温度三联：标签在上、当前值大字在下；小号淡色目标温度紧邻标题右侧，不再单独占底部一行。
+     * 实际能力与显隐偏好决定列数；每路仍按等分列宽左对齐。
      */
     function drawTemperatureCell(cx, cw, item, { count, size }) {
       const compact = size === "compact";
       const wide = size === "wide";
       const withTarget = item.target !== null && item.target !== undefined;
-      let labelSize; let currentSize; let degreeSize; let targetSize;
+      let labelSize; let targetSize; let currentSize; let degreeSize;
       if (count === 1) {
-        labelSize = 12; currentSize = wide ? 24 : 22; degreeSize = wide ? 15 : 14; targetSize = wide ? 13 : 12;
+        labelSize = 12; targetSize = wide ? 12 : 11; currentSize = wide ? 32 : compact ? 28 : 30; degreeSize = wide ? 16 : compact ? 15 : 16;
       } else if (count === 2) {
-        labelSize = 12; currentSize = wide ? 22 : compact ? 19 : 20; degreeSize = wide ? 13 : compact ? 12 : 13; targetSize = wide ? 13 : compact ? 11 : 12;
+        labelSize = 12; targetSize = wide ? 12 : 11; currentSize = wide ? 28 : compact ? 24 : 26; degreeSize = wide ? 15 : compact ? 13 : 14;
       } else {
-        labelSize = compact ? 10 : wide ? 12 : 11;
-        currentSize = wide ? 20 : 18;
-        degreeSize = compact ? 10 : wide ? 12 : 11;
-        targetSize = compact ? 10 : wide ? 12 : 11;
+        labelSize = compact ? 11 : wide ? 12 : 11;
+        targetSize = compact ? 10 : wide ? 11 : 10;
+        // 默认三路标准档当前温度放大到 24px；极窄列或紧凑档仍按可用列宽保守降一档。
+        currentSize = cw < 60 ? 22 : compact ? 24 : wide ? 26 : 24;
+        degreeSize = currentSize >= 26 ? 15 : currentSize >= 24 ? 13 : 11;
       }
-      label(item.title, cx, 14, cw, labelSize);
-      temperatureReading(item.current, cx, withTarget ? 34 : 37, currentSize, degreeSize, cw);
-      if (!withTarget) return;
-      const target = asReading(item.target);
-      if (target.text === "—") return;
-      // 仅数值与度数的小号淡色文字，不加斜杠或额外标签；旧目标同样带「旧」。
-      reading({ ...target, text: `${target.text}°` }, cx, 50, targetSize, cw, COLORS.secondary);
+      const target = withTarget ? asReading(item.target) : null;
+      const targetText = target && target.text !== "—" ? `${target.text}°` : null;
+      if (targetText) {
+        const targetReading = { ...target, text: targetText };
+        const targetNatural = Math.min(cw, readingNatural(targetReading, targetSize));
+        const labelMax = Math.max(0, cw - targetNatural - 4);
+        const used = label(item.title, cx, 15, labelMax, labelSize);
+        reading(targetReading, cx + used + (used > 0 ? 4 : 0), 15, targetSize, Math.max(0, cw - used), COLORS.secondary);
+      } else {
+        label(item.title, cx, 15, cw, labelSize);
+      }
+      temperatureReading(item.current, cx, 39, currentSize, degreeSize, cw);
     }
 
     /** 温度：按设备实际能力显示喷嘴 / 热床 / 腔温及其可选目标温度，配置开关只表达长期偏好。 */
@@ -471,12 +477,15 @@ function renderCustomDashboard(canvas, model, rawDisplay, { width = DISPLAY_WIDT
         reading({ text: "—", stale: false }, inner, 39, 20, content, COLORS.secondary);
         return;
       }
-      if (fans.length <= 2) {
+      if (fans.length <= 3) {
+        // 与温度的三联逻辑一致：1～3 路各占一个单行指标位（标签在上、读数大字在下）；
+        // 只有完整四路才切成 2×2 的两列紧凑栅格。
+        const valueSize = fans.length === 1 ? 24 : fans.length === 2 ? 22 : 20;
         const step = Math.floor(content / fans.length);
         fans.forEach((fan, index) => {
           const fx = inner + index * step;
           label(textOf(fan?.label, "风扇"), fx, 15, step - 6, 12);
-          reading(fan?.value, fx, 39, fans.length === 1 ? 22 : 20, step - 6);
+          reading(fan?.value, fx, 39, valueSize, step - 6);
         });
         return;
       }

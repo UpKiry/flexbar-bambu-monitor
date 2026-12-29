@@ -187,8 +187,11 @@ test("纯文本别名与前后缀只作用于允许模块，旧标记仍绑定�
   assert.ok(texts.includes("打印中"), "状态值不能被任务别名覆盖");
   assert.ok(texts.includes("还剩"));
   assert.ok(texts.includes("1h 1m余"));
-  assert.ok(texts.includes("喷头 / 目标"));
-  assert.ok(texts.includes("平台 / 目标"));
+  const customNozzle = canvas.texts().find((c) => c[1].startsWith("喷头"));
+  const customBed = canvas.texts().find((c) => c[1].startsWith("平台"));
+  assert.ok(customNozzle && customNozzle[1].endsWith("…"), "长标题按实际字宽截断，仍为原别名开头");
+  assert.ok(customBed && customBed[1].endsWith("…"));
+  assert.ok(texts.includes("220°"), "标题再长也优先保留目标温度小字");
   assert.ok(texts.includes("机舱"));
   assert.ok(texts.includes("更新于"));
   assert.ok(texts.includes("第"), "层数前缀应显示");
@@ -293,14 +296,59 @@ test("同型号多台 AMS 按单元 ID 独立展示不同数据", () => {
   for (const color of ["#FF7A45", "#2D7DFF", "#66CCFF", "#FFD633"]) assert.ok(fills.includes(color), `单元 ${color} 的底部颜色标签独立绘制`);
 });
 
-test("风扇所有档位都展示机型允许的全部通道，紧凑档不隐藏任何风扇", () => {
-  const display = cloneDisplay(createDefaultDisplay());
-  display.modules.forEach((mod) => { if (mod.type !== "fans" && mod.type !== "fault") mod.enabled = false; });
-  display.modules.find((m) => m.id === "fans").size = "compact";
-  const canvas = render(buildSampleModel("printing", now), display);
-  for (const label of ["部件", "热端", "辅助", "排风", "80%", "55%", "45%", "30%"]) {
-    assert.ok(canvas.textValues().includes(label), `紧凑档缺少风扇 ${label}`);
+test("风扇 1～3 路使用单行指标位与大号读数，只有 4 路才切成 2×2 两列栅格", () => {
+  const fontSize = (call) => Number((call[4].match(/ (\d+)px/) || [])[1]);
+  const model = buildSampleModel("printing", now);
+  const onlyFans = (display = cloneDisplay(createDefaultDisplay())) => {
+    display.modules.forEach((mod) => { if (mod.type !== "fans" && mod.type !== "fault") mod.enabled = false; });
+    return display;
+  };
+  // 完整四路：保持两列两行紧凑键值，标签与整值在同一行。
+  const fourCanvas = render(model, onlyFans());
+  const fourTexts = fourCanvas.textValues();
+  for (const label of ["部件", "热端", "辅助", "排风", "80%", "55%", "45%", "30%"]) assert.ok(fourTexts.includes(label), `四路缺少 ${label}`);
+  for (const [label, y] of [["部件", 19], ["热端", 19], ["辅助", 42], ["排风", 42]]) {
+    const call = fourCanvas.texts().find((c) => c[1] === label);
+    assert.equal(call[3], y, `四路 ${label} 保持 2×2 行位置`);
+    assert.equal(fontSize(call), 11);
   }
+  const fourValue = fourCanvas.texts().find((c) => c[1] === "80%");
+  assert.equal(fontSize(fourValue), 13);
+
+  // 三路：只隐藏热端后保留三路，必须是一排大号仪表而不是 2×2 中空着一格。
+  const threeDisplay = onlyFans();
+  threeDisplay.modules.find((m) => m.id === "fans").showHeatbreak = false;
+  const threeCanvas = render(model, threeDisplay);
+  const threeLabels = ["部件", "辅助", "排风"].map((label) => threeCanvas.texts().find((c) => c[1] === label));
+  assert.ok(threeLabels.every(Boolean));
+  assert.ok(threeLabels.every((c) => c[3] === 15 && fontSize(c) === 12), "三路标签全部在单行顶部");
+  assert.ok(threeLabels[0][2] < threeLabels[1][2] && threeLabels[1][2] < threeLabels[2][2]);
+  const threeValue = threeCanvas.texts().find((c) => c[1] === "80%");
+  assert.equal(threeValue[3], 39);
+  assert.equal(fontSize(threeValue), 20, "三路读数位于下方大字行");
+
+  // 两路与一路也沿用同样的单行指标位，并在同宽内适度放大读数。
+  const twoDisplay = onlyFans();
+  const twoMod = twoDisplay.modules.find((m) => m.id === "fans");
+  twoMod.showAuxiliary = false; twoMod.showChamber = false;
+  const twoCanvas = render(model, twoDisplay);
+  assert.ok(twoCanvas.texts().filter((c) => c[1] === "部件" || c[1] === "热端").every((c) => c[3] === 15));
+  assert.equal(fontSize(twoCanvas.texts().find((c) => c[1] === "80%")), 22);
+  const oneDisplay = onlyFans();
+  const oneMod = oneDisplay.modules.find((m) => m.id === "fans");
+  oneMod.showHeatbreak = false; oneMod.showAuxiliary = false; oneMod.showChamber = false;
+  const oneCanvas = render(model, oneDisplay);
+  const oneValue = oneCanvas.texts().find((c) => c[1] === "80%");
+  assert.equal(oneValue[3], 39);
+  assert.equal(fontSize(oneValue), 24);
+  for (const text of oneCanvas.textValues()) assert.equal(["热端", "辅助", "排风"].includes(text), false);
+  // 紧凑档同样遵守四路才两列的规则；宽度仍与温度一致。
+  const compactFour = onlyFans();
+  for (const mod of compactFour.modules) if (mod.type === "fans") mod.size = "compact";
+  const compactCanvas = render(model, compactFour);
+  assert.equal(compactCanvas.texts().find((c) => c[1] === "部件")[3], 19);
+  const allocated = allocateRail(createDefaultDisplay());
+  assert.equal(allocated.find((item) => item.id === "fans").width, allocated.find((item) => item.id === "temperature").width);
 });
 
 test("故障详情启用时按需接管可选区域；历史故障区分颜色与标题", () => {
@@ -491,7 +539,7 @@ test("任务与状态、层数与进度可分别显隐；进度条是独立设�
   assert.ok(plain.textValues().includes("层"));
 });
 
-test("温度三联按设备能力显隐并保留目标开关：目标用小号淡色独立成行，腔温也显示目标", () => {
+test("温度三联把目标淡色小字放在标题右侧、放大当前值，并支持腔温目标", () => {
   const model = buildSampleModel("printing", now);
   assert.equal(model.ui.chamber.target.text, "45");
   const onlyTemp = (display = cloneDisplay(createDefaultDisplay())) => {
@@ -500,25 +548,35 @@ test("温度三联按设备能力显隐并保留目标开关：目标用小号�
   };
   const fullCanvas = render(model, onlyTemp());
   const full = fullCanvas.textValues();
-  for (const value of ["喷嘴", "215", "220°", "热床", "60", "60°", "腔温", "38", "45°"]) assert.ok(full.includes(value), `完整温度缺少 ${value}`);
-  assert.equal(full.some((value) => value === "/" || value.includes("/")), false, "目标温度不使用斜杠，标题默认也不再带「/ 目标」");
-
-  // 三联层级：标签在上、当前值大字在中间、目标值小号淡色在底部。
-  const labelNozzle = fullCanvas.texts().find((c) => c[1] === "喷嘴");
-  const currentNozzle = fullCanvas.texts().find((c) => c[1] === "215");
-  const targetNozzle = fullCanvas.texts().find((c) => c[1] === "220°");
-  assert.ok(labelNozzle && currentNozzle && targetNozzle);
-  assert.ok(labelNozzle[3] < currentNozzle[3] && currentNozzle[3] < targetNozzle[3]);
-  assert.equal(labelNozzle[2], currentNozzle[2], "同一列左对齐");
-  assert.equal(targetNozzle[2], currentNozzle[2]);
+  for (const value of ["喷嘴", "220°", "215", "热床", "60°", "60", "腔温", "45°", "38"]) assert.ok(full.includes(value), `完整温度缺少 ${value}`);
+  assert.equal(full.some((value) => value.includes("/")), false, "默认标题与目标温度都没有斜杠");
   const fontSize = (call) => Number((call[4].match(/ (\d+)px/) || [])[1]);
-  assert.ok(fontSize(currentNozzle) > fontSize(targetNozzle), "目标温度字号更小");
-  assert.equal(targetNozzle[5], COLORS.secondary, "目标温度使用淡色次级文字");
-  assert.equal(currentNozzle[5], COLORS.foreground, "当前温度保持主读数前景色");
-  const chamberTarget = fullCanvas.texts().find((c) => c[1] === "45°");
-  assert.ok(chamberTarget);
-  assert.equal(chamberTarget[5], COLORS.secondary);
-  assert.equal(fontSize(chamberTarget), fontSize(targetNozzle));
+  const call = (value) => fullCanvas.texts().find((c) => c[1] === value);
+  const labelNozzle = call("喷嘴"), targetNozzle = call("220°"), currentNozzle = call("215");
+  const labelBed = call("热床"), targetBed = call("60°"), currentBed = call("60");
+  const labelChamber = call("腔温"), targetChamber = call("45°"), currentChamber = call("38");
+  for (const item of [labelNozzle, targetNozzle, currentNozzle, labelBed, targetBed, currentBed, labelChamber, targetChamber, currentChamber]) assert.ok(item);
+
+  // 目标淡色小字紧邻标题右侧：同基线、在标题之后、仍位于下一列标题之前。
+  for (const [title, target] of [[labelNozzle, targetNozzle], [labelBed, targetBed], [labelChamber, targetChamber]]) {
+    assert.equal(target[3], title[3], "目标与标题同一基线");
+    assert.ok(target[2] > title[2], "目标在标题右边");
+    assert.equal(target[5], COLORS.secondary, "目标用淡色次级文字");
+    assert.ok(fontSize(target) < fontSize(title), "目标比标题更小");
+    assert.equal(title[5], COLORS.secondary);
+  }
+  assert.ok(targetNozzle[2] < labelBed[2] && targetBed[2] < labelChamber[2], "目标不越过下一列");
+
+  // 当前温度数字放大到标准三路 24px，位于标题下方；当前度数仍为小号淡色。
+  for (const [title, current] of [[labelNozzle, currentNozzle], [labelBed, currentBed], [labelChamber, currentChamber]]) {
+    assert.ok(current[3] > title[3], "当前大号数字在标题下方");
+    assert.equal(current[2], title[2], "同列左对齐");
+    assert.equal(current[5], COLORS.foreground);
+    assert.equal(fontSize(current), 24);
+  }
+  const currentDegrees = fullCanvas.texts().filter((c) => c[1] === "°");
+  assert.equal(currentDegrees.length, 3, "三路当前值各自带独立的小号度数符号");
+  assert.ok(currentDegrees.every((c) => fontSize(c) < 24 && c[5] === COLORS.secondary));
   const defaultAllocated = allocateRail(createDefaultDisplay());
   const allocatedTemp = defaultAllocated.find((item) => item.id === "temperature");
   const allocatedFans = defaultAllocated.find((item) => item.id === "fans");
@@ -529,13 +587,15 @@ test("温度三联按设备能力显隐并保留目标开关：目标用小号�
   const temperature = reduced.modules.find((m) => m.id === "temperature");
   temperature.showNozzle = false; temperature.showBed = false; temperature.showChamber = true;
   temperature.chamberLabel = "机舱";
-  const chamberOnly = render(model, reduced).textValues();
-  for (const value of ["机舱", "38", "45°"]) assert.ok(chamberOnly.includes(value));
-  assert.equal(chamberOnly.includes("喷嘴"), false);
-  assert.equal(chamberOnly.includes("热床"), false);
-  assert.equal(chamberOnly.includes("215"), false);
-  assert.equal(chamberOnly.includes("220°"), false);
-  assert.equal(chamberOnly.includes("60°"), false);
+  const chamberCanvas = render(model, reduced);
+  const chamberTexts = chamberCanvas.textValues();
+  for (const value of ["机舱", "45°", "38"]) assert.ok(chamberTexts.includes(value));
+  assert.equal(chamberTexts.includes("喷嘴"), false);
+  assert.equal(chamberTexts.includes("热床"), false);
+  assert.equal(chamberTexts.includes("215"), false);
+  assert.equal(chamberTexts.includes("220°"), false);
+  assert.equal(chamberTexts.includes("60°"), false);
+  assert.equal(fontSize(chamberCanvas.texts().find((c) => c[1] === "38")), 30, "单路温度在整宽内放大当前值");
 
   const noTargets = onlyTemp();
   noTargets.modules.find((m) => m.id === "temperature").showTargets = false;
@@ -543,11 +603,8 @@ test("温度三联按设备能力显隐并保留目标开关：目标用小号�
   noTargetModel.ui.nozzle.target = { text: "999", stale: false };
   const currentOnly = render(noTargetModel, noTargets).textValues();
   for (const value of ["喷嘴", "热床", "腔温", "215", "60", "38"]) assert.ok(currentOnly.includes(value), `关闭目标后仍保留当前值 ${value}`);
-  assert.ok(currentOnly.includes("°"), "当前温度仍带度数符号；关闭的只是独立目标行");
-  assert.equal(currentOnly.includes("999°"), false);
-  assert.equal(currentOnly.includes("220°"), false);
-  assert.equal(currentOnly.includes("60°"), false);
-  assert.equal(currentOnly.includes("45°"), false);
+  assert.ok(currentOnly.includes("°"), "当前温度仍带度数符号；关闭的只是标题旁的目标小字");
+  for (const hidden of ["999°", "220°", "60°", "45°"]) assert.equal(currentOnly.includes(hidden), false);
 
   // A1 能力表没有腔温、辅助与腔体排风；即使样例状态里有这些键也不应显示。
   const a1State = printingState(now);
@@ -558,19 +615,22 @@ test("温度三联按设备能力显隐并保留目标开关：目标用小号�
   for (const value of ["喷嘴", "220°", "热床", "60°"]) assert.ok(a1Texts.includes(value));
   assert.equal(a1Texts.includes("腔温"), false);
   assert.equal(a1Texts.includes("45°"), false, "不支持的腔温不因样例附带目标温度而显示");
-  const a1FontSizes = a1Canvas.texts().filter((c) => ["215", "220°", "60", "60°"].includes(c[1])).map((c) => Number((c[4].match(/ (\d+)px/) || [])[1]));
-  assert.ok(Math.max(...a1FontSizes) >= 20, "仅两路温度时在同一紧凑宽内适度放大读数");
+  const a1Current = a1Canvas.texts().filter((c) => ["215", "60"].includes(c[1]) && c[3] === 39);
+  assert.ok(a1Current.length >= 2 && a1Current.every((c) => fontSize(c) === 26), "两路温度仍用单行指标位并放大当前值");
 
-  // 老旧或部分旧读数：当前与目标分别保留自己的旧标记和降色。
+  // 当前值与标题旁目标分别保留自己的旧标记和降色。
   const staleModel = buildSampleModel("offline", now);
   const staleCanvas = render(staleModel, onlyTemp());
   const staleTarget = staleCanvas.texts().find((c) => c[1] === "220°");
   assert.ok(staleTarget);
   assert.equal(staleTarget[5], COLORS.stale);
+  assert.equal(staleTarget[3], staleCanvas.texts().find((c) => c[1] === "喷嘴")[3], "旧目标仍在标题右侧");
+  const staleCurrent = staleCanvas.texts().find((c) => c[1] === "215");
+  assert.equal(staleCurrent[5], COLORS.stale);
   const staleOldBadges = staleCanvas.texts().filter((c) => c[1] === "旧");
   assert.ok(staleOldBadges.length >= 6, "三路当前与三路目标旧值各自标记");
   assert.ok(staleOldBadges.every((c) => c[5] === COLORS.amber));
-  // 缺少目标温度时不补 0、不画空的目标行；腔温旧布局只有当前值时仍可显示。
+  // 缺少目标温度时不补 0、不在标题旁画空字；腔温旧布局只有当前值时仍可显示。
   const partial = buildSampleModel("printing", now);
   partial.ui.chamber.target = { text: "—", stale: false };
   const partialCanvas = render(partial, onlyTemp());
